@@ -55,7 +55,7 @@ def main():
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
-        export.accuracy(glob.glob("data/projections/*.json"), actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G), "site/data/accuracy.json")
+        A = actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G); export.current(path, model, "site/data/current.json", G, A); export.accuracy(glob.glob("data/projections/*.json"), A, "site/data/accuracy.json")
         subprocess.run(["node","pipeline/backtest_matchups.js"], check=True)
     export.current(path, model, "site/data/current.json", G); attempt("grading", grade, log);
     json.dump(dict(at=now, week=week, props=len(pr), rankings=len(ga), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)
