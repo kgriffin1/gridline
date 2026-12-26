@@ -9,8 +9,10 @@ from project import Roster, schedule, from_props, SL_TEAM
 def rebuild(season, week, G, W, model):
     path, hist = f"data/projections/{season}-{week:02d}.json", f"data/history/{season}/w{week:02d}.json"
     if not os.path.exists(hist) or not os.path.exists(path): return None
-    d = json.load(open(path)); sched = schedule(G, season, week); R = Roster(W[W.week==week]); rows = []
-    for gid, L in json.load(open(hist)).items():
+    d = json.load(open(path)); H = json.load(open(hist)); size = sum(map(len, H.values()))
+    if d.get("hist") == size: return None                 # nothing new since the last rebuild
+    sched = schedule(G, season, week); R = Roster(W[W.week==week]); rows = []
+    for gid, L in H.items():
         a, h = gid.split("@"); rows += [dict(away=a, home=h, player=p, stat=s, n=n, p=(b+k)/2, w=1/(k-b+.01), bid=b, ask=k, book="Kalshi") for s, p, n, b, k in L]
     K = from_props(S.centered(rows), R, sched, model, "")
     for p in K: p["asof"] = (pd.Timestamp(p["ko"])-pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H:%MZ"); p.pop("props"); p["final"] = sched[p["team"]]["final"]
@@ -20,7 +22,12 @@ def rebuild(season, week, G, W, model):
         if p["id"] not in blend and p["team"] in sched: s = sched[p["team"]]; blend[p["id"]] = dict(p, opp=s["opp"], home=s["home"], ko=s["ko"], src="gamma", book="Expert consensus", asof="", final=s["final"])
     main = lambda p: p["m"].get("half", p["m"].get("p4", p["m"].get("all", 0))); pl = sorted(blend.values(), key=main, reverse=True); c = {}
     for p in pl: k = (p["team"], p["pos"]); c[k] = c.get(k, 0)+1; p["slot"] = c[k]
-    d.update(players=pl, fanduel=list(F.values())); json.dump(d, open(path, "w"), separators=(",", ":")); return len(K), len(F), len(d.get("gamma_all", [])), len(pl)
+    d.update(players=pl, fanduel=list(F.values()), hist=size); json.dump(d, open(path, "w"), separators=(",", ":")); return len(K), len(F), len(d.get("gamma_all", [])), len(pl)
+
+def catch_up(season, week, G, model):
+    """Called by every scheduled run: folds in any past weeks whose Kalshi history has arrived."""
+    todo = [w for w in range(1, week) if os.path.exists(f"data/history/{season}/w{w:02d}.json")]
+    if todo: W = S.csv(f"{S.NFLVERSE}/weekly_rosters/roster_weekly_{season}.csv"); return {w: r for w in todo if (r := rebuild(season, w, G, W, model))}
 
 if __name__ == "__main__":
     season, last = int(sys.argv[1]), int(sys.argv[2]); G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); W = S.csv(f"{S.NFLVERSE}/weekly_rosters/roster_weekly_{season}.csv"); model = json.load(open("data/model.json"))
