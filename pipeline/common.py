@@ -11,7 +11,7 @@ def key(name):
     return ALIAS.get(s, s)
 
 ALIAS = {"cameronward": "camward", "hollywoodbrown": "marquisebrown", "gabrieldavis": "gabedavis",
-         "joshuapalmer": "joshpalmer", "chigoziemokonkwo": "chigokonkwo", "kennethgainwell": "kennygainwell"}
+         "joshuapalmer": "joshpalmer", "chigoziemokonkwo": "chigokonkwo", "kennethgainwell": "kennygainwell", "matthibner": "matthewhibner"}
 
 def team(t):
     return TEAM_FIX.get(t, t)

@@ -50,13 +50,14 @@ def main():
     pr = from_props(q, R, sched, model, now); ga = from_ecr(ecr, R, sched, model, now) if ecr is not None else []
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=ga)
-    json.dump(dict(at=now, week=week, props=len(pr), rankings=len(ga), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
         export.accuracy(glob.glob("data/projections/*.json"), actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G), "site/data/accuracy.json")
         subprocess.run(["node","pipeline/backtest_matchups.js"], check=True)
-    export.current(path, model, "site/data/current.json", G); attempt("grading", grade, log); print(json.dumps(log, indent=1))
+    export.current(path, model, "site/data/current.json", G); attempt("grading", grade, log);
+    json.dump(dict(at=now, week=week, props=len(pr), rankings=len(ga), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)
+    print(json.dumps(log, indent=1))
     if raw and not log.get("kalshi_quotes"): sys.exit("Kalshi answered but no quotes were read: the format may have changed. The raw file is saved.")
 
 def _mk(p): os.makedirs(os.path.dirname(p), exist_ok=True); return p

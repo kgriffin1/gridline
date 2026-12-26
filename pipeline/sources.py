@@ -58,9 +58,16 @@ def kalshi_quotes(raw):
                 a = re.match(r"\s*(.+?)\s*:\s*(\d+)\+", sub) or re.match(r"\s*(?:Will )?(.+?)(?: to)? (?:record|have|score|get|throw)\w*\s+(\d+)\+", sub)
                 if not a or re.search(r"D/ST|Defense", sub): continue
                 b, k = num(m.get("yes_bid_dollars")), num(m.get("yes_ask_dollars"))
-                if b is None or k is None or k <= 0 or k > 1 or k < b or k-b > .15 or (b <= 0 and k > .05): continue
+                if b is None or k is None or k <= 0 or k > 1 or k < b: continue
+                mid = (b+k)/2
+                if k-b > min(.15, max(.04, .5*min(mid, 1-mid))): continue          # too wide to mean anything at this price
                 rows.append(dict(away=tm[0],home=tm[1],player=a.group(1).strip(),stat=SERIES[s],n=int(a.group(2)),p=(b+k)/2,w=1/(k-b+.01),bid=b,ask=k,book="Kalshi"))
-    return rows
+    return centered(rows)
+
+def centered(rows):
+    """A ladder needs a usable quote near the middle. With only far-out strikes left, the fit would be guesswork, so the stat is dropped."""
+    ok = {(r["player"], r["home"], r["stat"]) for r in rows if r["stat"]=="tds" or .2 <= r["p"] <= .8}
+    return [r for r in rows if (r["player"], r["home"], r["stat"]) in ok]
 
 def implied(o): return 100/(o+100) if o > 0 else -o/(-o+100)
 
