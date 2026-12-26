@@ -1,1 +1,50 @@
-# gridline
+# Gridline
+
+Prop-based fantasy football projections, a win-probability lineup optimizer for Sleeper leagues, and a running accuracy record.
+
+## Put it online
+
+1. Create a **public** GitHub repository and push this folder to its `main` branch.
+2. In the repository, open **Settings → Pages** and set the source to **GitHub Actions**.
+3. Open **Actions → Update projections → Run workflow**. The site address appears on the finished run.
+4. On an Android phone, open that address in Chrome and choose **Add to Home screen → Install**.
+
+An `ODDS_API_KEY` repository secret is optional. Without it, players missing from Kalshi use the rankings fallback.
+
+## What runs, and when
+
+`.github/workflows/update.yml` runs every morning and before each kickoff window. Each run:
+
+| Step | Writes |
+|---|---|
+| Downloads Kalshi player props and saves the raw response | `data/snapshots/<season>/w<week>/kalshi-*.json.gz` |
+| Downloads the day's expert consensus rankings | `data/snapshots/<season>/w<week>/rankings-*.csv.gz` |
+| Fits distributions and freezes each player at his kickoff | `data/projections/<season>-<week>.json` |
+| Grades finished games against nflverse box scores | `site/data/accuracy.json`, `site/data/winprob.json` |
+| Records what each source covered | `site/data/status.json` |
+
+If `ODDS_API_KEY` is set, The Odds API is called only for a game that starts within 30 hours, is missing from Kalshi, and hasn't been pulled before.
+
+## Code
+
+- `pipeline/sources.py`: downloads and price parsing
+- `pipeline/ladders.py`: prop ladders to stat distributions to fantasy points
+- `pipeline/gamma_fallback.py`: rankings to a gamma distribution
+- `pipeline/project.py`: weekly projection file, freezing, scratches
+- `pipeline/run.py`: the scheduled job
+- `research/stacked_matchups.py`: the 109-week replay behind the stack results (paths are from the original workspace)
+- `pipeline/fit_models.py`: refits correlations and turnovers; `pipeline/fit_gamma.py` is the script that fitted the fallback (paths are from the original workspace)
+- `site/engine.js`: simulation and lineup search; `site/app.js`: the pages
+
+Tests: `python tests/test_pipeline.py` and `node tests/engine.test.js`
+
+## Data credits
+
+- Weeks 5 to 16 of 2026 were converted from [dkori/odds-derived-ff-projections](https://github.com/dkori/odds-derived-ff-projections) (AGPL-3.0). Only its published projection data was used, not its code.
+- Box scores, rosters and schedules: [nflverse](https://github.com/nflverse/nflverse-data). Consensus rankings: FantasyPros via [DynastyProcess](https://github.com/dynastyprocess/data).
+
+## Known limits
+
+- The Kalshi parser was written from its documentation and saved pages and hasn't yet run against the live feed. Raw files are saved first, and the job fails visibly if it reads no quotes.
+- A game in progress is approximated as points so far plus a share of the remaining projection.
+- Tight end premium, yardage bonuses and individual defensive players aren't modeled.
