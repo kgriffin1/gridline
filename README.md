@@ -21,6 +21,7 @@ An `ODDS_API_KEY` repository secret is optional. Without it, players missing fro
 | Downloads the day's expert consensus rankings | `data/snapshots/<season>/w<week>/rankings-*.csv.gz` |
 | Fits distributions and freezes each player at his kickoff | `data/projections/<season>-<week>.json` |
 | Grades finished games against nflverse box scores | `site/data/accuracy.json`, `site/data/winprob.json` |
+| Reads Sleeper's injury list, at most once a day | `site/data/sleeper.json` |
 | Records what each source covered | `site/data/status.json` |
 
 If `ODDS_API_KEY` is set, The Odds API is called only for a game that starts within 30 hours, is missing from Kalshi, and hasn't been pulled before.
@@ -31,6 +32,7 @@ If `ODDS_API_KEY` is set, The Odds API is called only for a game that starts wit
 - `pipeline/ladders.py`: prop ladders to stat distributions to fantasy points
 - `pipeline/gamma_fallback.py`: rankings to a gamma distribution
 - `pipeline/project.py`: weekly projection file, freezing, scratches
+- `pipeline/backfill_kalshi.py`: past Kalshi quotes, one hour before kickoff (Actions → Backfill Kalshi history); `pipeline/build_history.py` turns them into graded forecasts
 - `pipeline/run.py`: the scheduled job
 - `research/stacked_matchups.py`: the 109-week replay behind the stack results (paths are from the original workspace)
 - `pipeline/fit_models.py`: refits correlations and turnovers; `pipeline/fit_gamma.py` is the script that fitted the fallback (paths are from the original workspace)
@@ -45,6 +47,6 @@ Tests: `python tests/test_pipeline.py` and `node tests/engine.test.js`
 
 ## Known limits
 
-- The Kalshi parser was written from its documentation and saved pages and hasn't yet run against the live feed. Raw files are saved first, and the job fails visibly if it reads no quotes.
+- Raw Kalshi files are saved before they are read, and the job fails visibly if it reads no quotes.
 - A game in progress is approximated as points so far plus a share of the remaining projection.
 - Tight end premium, yardage bonuses and individual defensive players aren't modeled.
