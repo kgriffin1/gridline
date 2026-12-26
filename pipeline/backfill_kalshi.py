@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import sources as S
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-season, probe = int(sys.argv[1]), "--probe" in sys.argv; RATE = 9.0; lock = threading.Lock(); nxt = [0.0]
+season, probe = int(sys.argv[1]), "--probe" in sys.argv; RATE = 15.0; lock = threading.Lock(); nxt = [0.0]
 
 def api(path, **q):
     for i in range(7):
@@ -48,7 +48,7 @@ def main():
             if m and tm: ev.setdefault((frozenset(tm), dt.datetime.strptime("".join(m.groups()), "%y%b%d").date()), {})[s] = e["event_ticker"]
         print(s, sum(s in v for v in ev.values()), "events", flush=True)
     todo = G.sort_values("ko", ascending=False) if not probe else pd.concat([G.sort_values("ko").head(1), G.sort_values("ko").tail(1)])
-    pool = ThreadPoolExecutor(12); wk = None
+    pool = ThreadPoolExecutor(20); wk = None
     for g in todo.itertuples():
         path = f"data/history/{season}/w{g.week:02d}.json"; os.makedirs(os.path.dirname(path), exist_ok=True); H = json.load(open(path)) if os.path.exists(path) else {}; gid = f"{g.away_team}@{g.home_team}"
         if gid in H and not probe: continue
