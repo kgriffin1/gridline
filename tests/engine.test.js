@@ -19,3 +19,9 @@ const corr = (a, b) => { const r = x => { const o = [...x.keys()].sort((i, j) =>
   const s = E.solve({ players: all, C, slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'FLEX', 'SUPER_FLEX'], locked: [], cand: id(mine, 0), current: id(mine, 0).slice(0, 9), opponents: [id(opp, 16)], fa: id(fa, 25) });
   console.log('solve', Date.now() - t, 'ms', 'lineups', s.tried, 'best', s.best.p.toFixed(3), 'top add', s.waivers[0] && all[s.waivers[0].id].name, s.waivers[0]?.gain.toFixed(3)); }
 console.log('ok');
+// 4. the "why" breakdown names the right driver
+{ const Q = (m, s) => Array.from({ length: 101 }, (_, i) => Math.max(0, 10 * (m + s * (i - 50) / 25))), mk = (name, pos, team, opp, slot, m, s) => { const q = Q(m, s); return { name, pos, team, opp, slot, q, mean: m, med: q[50] / 10 }; };
+  const base = [mk('QB', 'QB', 'AAA', 'BBB', 1, 20, 8), mk('Mate', 'WR', 'AAA', 'BBB', 1, 12, 7), mk('Other', 'WR', 'CCC', 'DDD', 1, 12.1, 7)];
+  const run = (oppPts, extra = []) => { const o = [mk('Opp', 'RB', 'EEE', 'FFF', 1, oppPts, 14), ...extra], pl = [...base, ...o]; return E.solve({ players: pl, C, slots: ['QB', 'WR'], locked: [], cand: [0, 1, 2], current: [0, 2], opponents: [o.map((_, i) => 3 + i)], fa: [], N: 40000 }); };
+  const dog = run(50); assert(dog.best.ids.includes(1) && dog.why.length === 1 && dog.why[0].dog && dog.why[0].mine > .003 && dog.why[0].mine > Math.abs(dog.why[0].opp) && dog.why[0].withMine.id === 0, JSON.stringify(dog.why));
+  const fav = run(18); assert(fav.best.ids.includes(2) && !fav.why.length, 'favorite avoids the stack'); console.log('why ok, stack worth', (100 * dog.why[0].gain).toFixed(1)); }

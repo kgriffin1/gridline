@@ -46,6 +46,11 @@ def num(x):
     try: return float(x)
     except (TypeError, ValueError): return None
 
+def usable(b, k):
+    """Quote filter shared by the live feed and the backfill."""
+    if b is None or k is None or k <= 0 or k > 1 or k < b: return False
+    mid = (b+k)/2; return k-b <= min(.15, max(.04, .5*min(mid, 1-mid)))          # else too wide to mean anything at this price
+
 def kalshi_quotes(raw):
     """-> rows: away, home, player, stat, n (X >= n), p, w, bid, ask"""
     rows = []
@@ -58,9 +63,7 @@ def kalshi_quotes(raw):
                 a = re.match(r"\s*(.+?)\s*:\s*(\d+)\+", sub) or re.match(r"\s*(?:Will )?(.+?)(?: to)? (?:record|have|score|get|throw)\w*\s+(\d+)\+", sub)
                 if not a or re.search(r"D/ST|Defense", sub): continue
                 b, k = num(m.get("yes_bid_dollars")), num(m.get("yes_ask_dollars"))
-                if b is None or k is None or k <= 0 or k > 1 or k < b: continue
-                mid = (b+k)/2
-                if k-b > min(.15, max(.04, .5*min(mid, 1-mid))): continue          # too wide to mean anything at this price
+                if not usable(b, k): continue
                 rows.append(dict(away=tm[0],home=tm[1],player=a.group(1).strip(),stat=SERIES[s],n=int(a.group(2)),p=(b+k)/2,w=1/(k-b+.01),bid=b,ask=k,book="Kalshi"))
     return centered(rows)
 
@@ -114,3 +117,20 @@ def np_log(x):
     return math.log(min(max(x, 1e-6), 1-1e-6))
 
 def csv(url): return pd.read_csv(io.BytesIO(get(url)[0]), low_memory=False)
+
+SLEEPER = "https://api.sleeper.app/v1/players/nfl"
+
+def status_due(last, now, kickoffs):
+    """Sleeper asks for at most one call a day to this endpoint. On a game day, spend it after the first game's inactives are out."""
+    if not last: return True
+    et = lambda t: t.tz_convert("America/New_York").date()
+    if et(last) == et(now): return False
+    today = [k for k in kickoffs if et(k) == et(now)]
+    return not today or now >= min(today)-pd.Timedelta(minutes=100) or now-last > pd.Timedelta(hours=34)
+
+def sleeper_status(path, sched):
+    now = pd.Timestamp.now("UTC"); old = json.load(open(path)) if os.path.exists(path) else {}
+    if not status_due(pd.Timestamp(old["at"]) if old.get("at") else None, now, [pd.Timestamp(s["ko"]) for s in sched.values()]): return
+    d = json.loads(get(SLEEPER)[0]); assert len(d) > 2000, "short answer"
+    st = {i: [p["injury_status"], p.get("injury_body_part") or ""] for i, p in d.items() if p and p.get("injury_status") and p.get("position") in ("QB","RB","FB","WR","TE","K")}
+    json.dump({"at": now.strftime("%Y-%m-%dT%H:%MZ"), "st": st}, open(path, "w"), separators=(",", ":"))

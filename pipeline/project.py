@@ -16,7 +16,8 @@ def schedule(games, season, week):
     k = pd.to_datetime(g.gameday+" "+g.gametime).dt.tz_localize("America/New_York").dt.tz_convert("UTC").dt.strftime("%Y-%m-%dT%H:%MZ")
     S = {}
     for a, h, ko, sp, to, hs in zip(g.away_team, g.home_team, k, g.spread_line, g.total_line, g.home_score):
-        S[h] = dict(opp=a, home=1, ko=ko, final=int(pd.notna(hs))); S[a] = dict(opp=h, home=0, ko=ko, final=int(pd.notna(hs)))
+        ok = pd.notna(sp) and pd.notna(to); H, A = ((to+sp)/2, (to-sp)/2) if ok else (None, None)      # Vegas implied points
+        S[h] = dict(opp=a, home=1, ko=ko, final=int(pd.notna(hs)), imp=H, oimp=A); S[a] = dict(opp=h, home=0, ko=ko, final=int(pd.notna(hs)), imp=A, oimp=H)
     return S
 
 class Roster:
@@ -85,7 +86,8 @@ def from_ecr(ecr, roster, sched, model, now, have=()):
         r = None if x.pos=="DST" else roster.find(x.player_name, (tm,), x.pos)
         b = base(sched, r, x.player_name if x.pos!="DST" else x.player_name, x.pos, tm)
         if b["id"] in have: continue
-        d = gf.dist(model, x.pos, x.ecr, x.sd)
+        s = sched[tm]; d = gf.dist(model, x.pos, x.ecr, x.sd, s["imp"], s["oimp"]); gp = model["gamma"][x.pos+"_half"]
+        if s["imp"] is not None: b["mx"] = [round(s["imp"],1), round(s["oimp"],1), round((d["half" if "half" in d else "p4" if "p4" in d else "all"][1]+gp["shift"])/(float(gf.params(gp, x.ecr, x.sd)[0][0]))-1, 3)]
         b.update(src="gamma", book="Expert consensus", asof=now, ecr=[round(x.ecr,1), round(x.sd,1)], q={k: ints(v[0]) for k,v in d.items()}, m={k: round(float(v[1]),2) for k,v in d.items()})
         out.append(b)
     return out
@@ -93,7 +95,15 @@ def from_ecr(ecr, roster, sched, model, now, have=()):
 def hours(a, b):
     f = lambda t: dt.datetime.strptime(t, "%Y-%m-%dT%H:%MZ"); return (f(b)-f(a)).total_seconds()/3600
 
-def merge(path, season, week, new, sched, now, live=False, gamma_all=None):
+def fp_ranks(ecr, roster, sched):
+    out = {}
+    for x in ecr.itertuples():
+        pos, tm = str(x.pos).upper(), team(x.team)
+        if pos not in gf.CUT or tm not in sched: continue
+        r = None if pos=="DST" else roster.find(x.player_name, (tm,), pos); out.setdefault(SL_TEAM.get(tm,tm) if pos=="DST" else pid(r, x.player_name), round(float(x.ecr),2))
+    return out
+
+def merge(path, season, week, new, sched, now, live=False, gamma_all=None, fp=None, covered=()):
     """Keep frozen rows for kicked-off games; replace the rest. Props beat gamma, and an older props row beats a newer gamma row."""
     prev = json.load(open(path)) if os.path.exists(path) else {}
     keep = {p["id"]: p for p in prev.get("players", [])}
@@ -103,9 +113,11 @@ def merge(path, season, week, new, sched, now, live=False, gamma_all=None):
         o = keep.get(p["id"])
         if p["ko"] <= now and o: continue
         if p["ko"] <= now: continue
-        if o and o["src"]=="props" and p["src"]=="gamma" and not (live and hours(o["asof"], now) > 36): continue
+        if o and o["src"]=="props" and p["src"]=="gamma" and not (live and (p["team"] in covered or hours(o["asof"], now) > 36)): continue
         keep[p["id"]] = p
     pl = [p for p in keep.values() if p["team"] in sched]
+    for p in pl:                                          # FantasyPros weekly consensus rank, frozen at kickoff like everything else
+        if fp and p["id"] in fp and (p["ko"] > now or "fp" not in p): p["fp"] = fp[p["id"]]
     for p in pl: p.update(final=sched[p["team"]]["final"], ko=sched[p["team"]]["ko"])
     main = lambda p: p["m"].get("half", p["m"].get("p4", p["m"].get("all", 0)))
     for g in {}.fromkeys((p["team"], p["pos"]) for p in pl):

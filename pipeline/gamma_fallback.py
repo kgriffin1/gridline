@@ -30,9 +30,23 @@ def fit(pos, ecr, sd, pts):
     for i in range(1, n): t[i] = min(t[i], t[i-1])
     return dict(knots=k, mean=[round(float(v),4) for v in t[:n]], sd=[round(float(v),3) for v in s0], d=round(float(t[n]),4), shape=[round(float(t[n+1]),4), round(float(t[n+2]),4)], shift=SHIFT[pos])
 
-def dist(model, pos, ecr, sd):
+LINE0 = 22.5
+def line_x(imp, oimp):
+    f = lambda v: np.log(np.clip(np.asarray(v, float), 10, 38)/LINE0); return np.stack([f(imp), f(oimp)], -1)
+
+def fit_line(p, ecr, sd, pts, imp, oimp):
+    """Matchup step: how much the Vegas implied points (own team, opponent) move a player beyond his expert rank."""
+    mu, a = params(p, ecr, sd); y = np.maximum(pts+p["shift"], .15); X = line_x(imp, oimp)
+    def f(b): m = mu*np.exp(X@b[:2]+b[2]); return -gamma.logpdf(y, a, scale=m/a).mean()+.0005*(b**2).sum()
+    b = minimize(f, np.zeros(3), method="BFGS").x; b[2] = np.log(y.mean()/(mu*np.exp(X@b[:2])).mean()); return [round(float(v), 4) for v in b]
+
+def matchup(p, imp, oimp):
+    if imp is None or oimp is None or "line" not in p: return 1.0
+    return float(np.exp(line_x(imp, oimp)@np.array(p["line"][:2])+p["line"][2]))
+
+def dist(model, pos, ecr, sd, imp=None, oimp=None):
     out = {}
     for k, f in KEYS.get(pos, {"std":"std","half":"half","ppr":"ppr"}).items():
-        p = model["gamma"][f"{pos}_{f}"]; mu, a = (float(v[0]) for v in params(p, ecr, sd)); q = gamma.ppf(LEVELS, a, scale=mu/a)-p["shift"]
+        p = model["gamma"][f"{pos}_{f}"]; mu, a = (float(v[0]) for v in params(p, ecr, sd)); mu *= matchup(p, imp, oimp); q = gamma.ppf(LEVELS, a, scale=mu/a)-p["shift"]
         out[k] = (q if pos in ("QB","DST","K") else np.maximum(q, 0), mu-p["shift"])
     return out
