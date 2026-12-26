@@ -102,8 +102,10 @@
     const F = simulate(players, C, N, seed + 1000), TF = tgt(F), wp = ids => winp(sum(F, ids, N), TF);
     const full = [...locked, ...best.ids], res = { best: { ids: best.ids, p: wp(full) }, current: { ids: current, p: wp(current) }, tried: best.tried, empty: best.empty };
     if (res.current.p >= res.best.p && current.length >= full.length) res.best = { ids: current.filter(i => !locked.includes(i)), p: res.current.p, same: true };
-    const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF;
-    explain.C = C; res.why = explain(F, N, players, base, res.best.ids, cand.filter(i => !res.best.ids.includes(i)), slots, TF, opponents.length === 1 ? opponents[0] : []);
+    explain.C = C; const bench = () => cand.filter(i => !res.best.ids.includes(i)), look = () => explain(F, N, players, [...locked, ...res.best.ids], res.best.ids, bench(), slots, TF, opponents.length === 1 ? opponents[0] : []);
+    // On fresh draws, a lower-median pick must beat the higher-median alternative by more than noise, or the higher median starts
+    for (let k = 0; k < 12; k++) { const w = look().filter(x => x.gain < .002).sort((x, y) => x.gain - y.gain)[0]; if (!w) break; res.best.ids = res.best.ids.map(i => i === w.id ? w.over : i); res.best.p = wp([...locked, ...res.best.ids]); res.best.same = res.best.ids.every(i => current.includes(i)) && locked.length + res.best.ids.length === current.length; }
+    const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF; res.why = look();
     res.waivers = [];
     fa.forEach((f, k) => {
       say('Checking free agents', (k + 1) / fa.length); if (!slots.some(s => (FLEX[s] || []).includes(players[f].pos))) return;

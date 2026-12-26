@@ -124,8 +124,8 @@ const SLS = { SUPER_FLEX: 'SF', FLEX: 'FLX', REC_FLEX: 'W/T', WRRB_FLEX: 'W/R' }
 /* Turn the engine's breakdown into one plain sentence. */
 function because(w, pl, field) {
   const a = pl[w.id], b = pl[w.over], n = i => esc(pl[i].name), role = w.dog ? 'the underdog' : 'the favorite', T = [];
-  T.push([w.avg, `higher average, ${f1(a.mean)} to ${f1(b.mean)}`]);
-  T.push([w.own, w.dog ? `more upside (75th percentile ${f1(at(a.q, .75))} to ${f1(at(b.q, .75))}), which helps as ${role}` : `steadier range (25th percentile ${f1(at(a.q, .25))} to ${f1(at(b.q, .25))}), which helps as ${role}`]);
+  if (a.mean - b.mean >= .1) T.push([w.avg, `higher average (${f1(a.mean)} to ${f1(b.mean)}) despite the lower median`]);
+  const far = (w.dog ? [.75, .9] : [.25, .1]).find(u => at(a.q, u) - at(b.q, u) >= .1); if (far) T.push([w.own, `${w.dog ? 'more upside' : 'steadier floor'} (${far * 100 | 0}th percentile ${f1(at(a.q, far))} to ${f1(at(b.q, far))}), which helps as ${role}`]);
   if (w.dog && w.withMine) T.push([w.mine, `${stack(a, pl[w.withMine.id])} with your ${n(w.withMine.id)}; big weeks together help as ${role}`]); else if (!w.dog && w.overMine) T.push([w.mine, `${esc(b.name)} doubles up with your ${n(w.overMine.id)}, adding risk you don’t need as ${role}`]);
   if (!field) { if (w.dog && w.antiOpp) T.push([w.opp, `anti-correlated with opponent’s ${n(w.antiOpp.id)}, which helps as ${role}`]); else if (w.dog && w.overOpp) T.push([w.opp, `${esc(b.name)} rises and falls with opponent’s ${n(w.overOpp.id)}, which hurts as ${role}`]); else if (!w.dog && w.withOpp) T.push([w.opp, `moves with opponent’s ${n(w.withOpp.id)}, which protects you as ${role}`]); else if (!w.dog && w.overAnti) T.push([w.opp, `${esc(b.name)} is anti-correlated with opponent’s ${n(w.overAnti.id)}, adding risk as ${role}`]); }
   const P = T.filter(t => t[0] > .0004).sort((x, y) => y[0] - x[0]), k = P.filter(t => t[0] > .3 * P[0][0]).slice(0, 2).map(t => t[1]), body = k.length ? k.join('; ') : 'the two are nearly even in the simulations', g = 100 * w.gain;
