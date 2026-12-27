@@ -49,8 +49,8 @@ def spread(q):
 
 def weeks(files, A, snaps, G, out):
     """Every finished week's locked forecasts in short form, for the League tab: who the best lineup was, going by what was known at kickoff.
-    pl: id -> [name, pos]; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost]"""
-    pl, wk, season, rec, D = {}, {}, None, {}, [json.load(open(f)) for f in sorted(files)]
+    pl: id -> [name, pos]; ko: week -> team -> kickoff; vw: week -> earlier kickoff -> id -> [points, step, spread] as in views.py; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost]"""
+    pl, wk, season, rec, kos, vw, D = {}, {}, None, {}, {}, {}, [json.load(open(f)) for f in sorted(files)]
     for d in D:
         for p in d["players"]:
             if (p.get("stats") or {}).get("rec") is not None: rec.setdefault(p["id"], []).append(p["stats"]["rec"])
@@ -60,7 +60,7 @@ def weeks(files, A, snaps, G, out):
         if g.empty or g.home_score.isna().any() or not {p["team"] for p in d["players"]} <= set(a.team): continue      # not over yet, or box scores still missing
         box = {(r.key, r.position) for r in a.itertuples()}; on = set()
         if snaps is not None: x = snaps[(snaps.week==w)&(snaps.offense_snaps>0)]; on = {key(n) for n in x.player}
-        T = wk[w] = {}
+        T = wk[w] = {}; kos[w] = {p["team"]: p["ko"] for p in d["players"]}; f = f"data/views/{s}-{w:02d}.json"; V = json.load(open(f)) if os.path.exists(f) else {}
         for p in d["players"]:
             k = "dst"+p["team"] if p["pos"]=="DST" else key(p["name"]); st = p.get("stats") or {}
             F = {"QB":["p4","p6"],"K":["all"],"DST":["all"]}.get(p["pos"], ["std","half","ppr"]); c = st.get("rec")
@@ -69,4 +69,11 @@ def weeks(files, A, snaps, G, out):
             pl[p["id"]] = [p["name"], p["pos"]]
             T[p["id"]] = [p["team"], p["opp"], p.get("slot") or 1, int(p["pos"]=="DST" or k in on or (k, p["pos"]) in box), [round(float(v),2) for v in m], [round(spread(p["q"].get(x) or p["q"]["half"]),2) for x in F],
                           None if st.get("ints") is None else round(st["ints"],2), None if st.get("fum") is None else round(st["fum"],3)]
-    json.dump(dict(season=season, pl=pl, wk=wk), open(out,"w"), separators=(",",":")); return wk
+        near = lambda i, v: T[i][3] and abs((T[i][4]+[0,0])[{"QB":0,"K":0,"DST":0}.get(pl[i][1], 1)]-v[0]) < .15      # left out: the kickoff forecast says the same
+        vw[w], open_ = {}, set()                          # once a player has a stored view, every later one is stored too, so the app never falls back to a stale one
+        for t, L in sorted(V.items()):
+            x = {i: v for i, v in L.items() if i in T and (i in open_ or not near(i, v))}
+            x.update({i: [0,0,0] for i in open_-set(L) if not T[i][3] and pd.Timestamp(kos[w][T[i][0]])-pd.Timestamp(t) >= pd.Timedelta(hours=3)})      # gone from the odds and never played: ruled out by then
+            open_ |= set(x)
+            if x: vw[w][t] = x
+    json.dump(dict(season=season, pl=pl, wk=wk, ko=kos, vw=vw), open(out,"w"), separators=(",",":")); return wk

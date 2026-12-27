@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, merge, utc, fp_ranks
-import export, usage, propline, state
+import export, usage, propline, state, views
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -74,6 +74,7 @@ def main():
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=ga, fp=fp_ranks(ecr, R, sched) if ecr is not None else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
+    attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
     rebuilt = attempt("history", lambda: catch_up(season, week, G, model, box), log); print("rebuilt", rebuilt); keep = keep or bool(rebuilt)
     def grade():

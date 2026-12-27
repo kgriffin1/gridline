@@ -32,3 +32,31 @@ console.log('ok');
     for (let m = 0; m < 1 << 13; m++) { const S = ids.filter(i => m >> i & 1); if (S.length !== 8) continue; const c = p => S.filter(i => L[i].pos === p).length; if (c('QB') >= 1 && c('QB') <= 2 && c('RB') >= 2 && c('WR') >= 2 && c('TE') >= 1) b = Math.max(b, S.reduce((a, i) => a + L[i].v, 0)); }
     const t = E.top(ids, slots, i => L[i].pos, i => L[i].v); assert(t.length === 8 && Math.abs(t.reduce((a, i) => a + L[i].v, 0) - b) < 1e-9); }
   assert.deepStrictEqual(E.top([0, 1], ['QB'], () => 'QB', i => i === 1 ? 5 + 1e-6 : 5), [1]); assert.deepStrictEqual(E.top([0], ['QB', 'TE'], () => 'QB', () => 5), [0]); console.log('best projected lineup ok'); }
+
+// 6. decisions are judged at each kickoff with what was known then
+{ const H = 36e5, THU = 1e6 * H, SUN = THU + 65 * H, SNF = SUN + 7 * H, W = [THU, SUN, SNF], mk = (id, ko, mean, o = {}) => ({ id, pos: 'WR', team: id, opp: 'x' + id, slot: 1, ko, mean, sd: 6, played: true, pts: 0, vw: [], ...o });
+  const run = (L, starters, o = {}) => { const P = Object.fromEntries(L.map(p => [p.id, p])), all = L.filter(p => p.id !== 'OP').map(p => p.id); return E.decisions({ slots: starters.map(() => 'FLEX'), starters, opp: ['OP'], avail: Object.fromEntries(W.map(t => [t, all])), ...o }, W, P, C); }, op = m => mk('OP', SUN, m, { sd: 8 }), at = (m, s = 6) => ({ vw: [[THU, m, s]] });
+  // Thursday starter was right on Thursday; the Sunday player only became better later
+  assert.strictEqual(run([mk('A', THU, 10), mk('B', SUN, 15, at(8)), op(11)], ['A']).length, 0);
+  // and the reverse: wrong on Thursday even though the Sunday player faded
+  { const r = run([mk('A', THU, 10, { pts: 9 }), mk('B', SUN, 7, { ...at(14), pts: 4 }), op(11)], ['A']); assert(r.length === 1 && r[0].s === 'A' && r[0].o === 'B' && r[0].t === THU && r[0].om === 14 && r[0].loss > .1); }
+  // benching the better Thursday player is one mistake, charged to whoever took the spot
+  { const r = run([mk('A', THU, 15), mk('B', SUN, 9, at(9)), op(11)], ['B']); assert(r.length === 1 && r[0].s === 'B' && r[0].o === 'A' && r[0].t === THU); }
+  // someone added on Saturday can't make Thursday's pick wrong
+  assert.strictEqual(run([mk('A', THU, 10), mk('B', SUN, 15, at(15)), op(11)], ['A'], { avail: { [THU]: ['A'], [SUN]: ['A', 'B'], [SNF]: ['B'] } }).length, 0);
+  // saved the spot for a player later ruled out: fine on Thursday, wrong on Sunday if he is left in
+  { const L = [mk('A', THU, 10), mk('B', SUN, 14, { ...at(14), played: false }), mk('D', SUN, 6, at(6)), op(11)]; assert.strictEqual(run(L, ['D']).length, 0); const r = run(L, ['B']); assert(r.length === 1 && r[0].s === 'B' && r[0].o === 'D' && r[0].t === SUN && r[0].sm === 0); }
+  // the opponent matters: a boom-or-bust player is right for an underdog and wrong for a favorite
+  { const L = m => [mk('A', SUN, 10, { sd: 3 }), mk('B', SUN, 9.5, { sd: 9 }), op(m)]; assert.strictEqual(run(L(22), ['B']).length, 0); assert.strictEqual(run(L(22), ['A'])[0].o, 'B'); assert.strictEqual(run(L(3), ['A']).length, 0); assert.strictEqual(run(L(3), ['B'])[0].o, 'A'); }
+  // known scores change the answer: after a huge Thursday the safe player is right on Sunday
+  { const L = p => [mk('T', THU, 10, { pts: p }), mk('A', SUN, 10, { sd: 3 }), mk('B', SUN, 9.5, { sd: 9 }), op(20)]; assert.strictEqual(run(L(30), ['T', 'A']).filter(x => x.t === SUN).length, 0); assert.strictEqual(run(L(0), ['T', 'A']).filter(x => x.t === SUN)[0].o, 'B'); }
+  // an empty spot counts once
+  { const r = run([mk('A', SUN, 10), mk('B', SNF, 8), op(20)], ['A', null]); assert(r.length === 1 && r[0].s === null && r[0].o === 'B'); }
+  // whole lineups against brute force, with same-game links
+  let a = 77; const R = () => (a = a * 16807 % 2147483647) / 2147483647, slots = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX'], TM = ['T1', 'T2', 'T3', 'T4'], OP_ = { T1: 'T2', T2: 'T1', T3: 'T4', T4: 'T3' };
+  for (let k = 0; k < 12; k++) { const g = (id, pos) => { const t = TM[Math.floor(R() * 4)], m = 4 + R() * 14; return { id, pos, team: t, opp: OP_[t], slot: 1 + Math.floor(R() * 3), ko: SUN, mean: m, sd: 3 + R() * 6, played: true, pts: 0, vw: [] }; }, my = ['QB', 'QB', 'RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'WR', 'TE', 'TE'].map((p, i) => g('m' + i, p)), th = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'WR', 'QB'].map((p, i) => g('o' + i, p)), P = Object.fromEntries([...my, ...th].map(p => [p.id, p]));
+    const win = S => { const L = [...S.map(i => [my[i], 1]), ...th.map(p => [p, -1])]; let m = 0, v = 0; L.forEach(([p, s], i) => { m += s * p.mean; L.forEach(([q, u], j) => { v += s * u * p.sd * q.sd * (i === j ? 1 : q.team === p.team || q.team === p.opp ? E.rho(p, q, C) : 0); }); }); return E.cdf(m / Math.sqrt(v)); }, all = [];
+    for (let m = 0; m < 1 << 12; m++) { const S = [...Array(12).keys()].filter(i => m >> i & 1); if (S.length !== 8) continue; const c = p => S.filter(i => my[i].pos === p).length; if (c('QB') >= 1 && c('QB') <= 2 && c('RB') >= 2 && c('WR') >= 2 && c('TE') >= 1) all.push([win(S), S]); } all.sort((x, y) => y[0] - x[0]);
+    const go = S => E.decisions({ slots, starters: S.map(i => my[i].id), opp: th.map(p => p.id), avail: { [SUN]: my.map(p => p.id) } }, [SUN], P, C), best = all[0][1]; assert.strictEqual(go(best).length, 0);
+    for (const [p, S] of all.filter((_, i) => i % 37 === 5)) { const r = go(S), fixed = S.map(i => my[i].id).map(i => (r.find(x => x.s === i) || { o: i }).o), q = win(fixed.map(i => +i.slice(1))); assert(all[0][0] - q <= .002 + 1e-9, 'making the swaps reaches the best lineup'); assert(r.length === 0 ? all[0][0] - p <= .002 + 1e-9 : all[0][0] - p > .002 - 1e-9); } }
+  console.log('decisions ok'); }
