@@ -37,6 +37,8 @@ def fetch(key, games, log):
         have = {m.get("key") for m in call(f"/events/{e['id']}/markets", key, log)}; seen |= have
         want = [m for m in have if m in STAT or INTS.match(m or "")]
         if want: out.append(call(f"/events/{e['id']}/odds?markets={','.join(sorted(want))}", key, log))
+    F = [(bk["key"], str(o.get("name")).lower()[:6], o.get("description") or m.get("description")) for ev in out for bk in ev.get("bookmakers", []) for m in bk.get("markets", []) if m.get("key") == "player_fumbles_lost" for o in m.get("outcomes", [])]
+    log["propline_fumbles"] = dict(books=sorted({x[0] for x in F}), sides=sorted({x[1] for x in F}), players=len({x[2] for x in F}))      # counts only
     log["propline_games"] = len(out); return out
 
 def quotes(raw, names):
