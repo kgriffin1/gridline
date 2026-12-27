@@ -1,45 +1,64 @@
 {
- "at": "2026-12-27T05:34Z",
+ "at": "2026-12-27T07:57Z",
  "week": 16,
- "props": 142,
+ "props": 174,
  "rankings": 310,
  "sources": {
   "kalshi": "ok",
-  "kalshi_quotes": 2557,
+  "kalshi_quotes": 2672,
+  "propline_requests_left": 979,
+  "propline_markets": [
+   "player_1st_td",
+   "player_2plus_td",
+   "player_3plus_td",
+   "player_4plus_td",
+   "player_anytime_td",
+   "player_assists",
+   "player_defensive_interceptions",
+   "player_drive_pass_yds",
+   "player_drive_reception_yds",
+   "player_drive_receptions",
+   "player_drive_rush_yds",
+   "player_drive_td",
+   "player_extra_points_made",
+   "player_field_goals_made",
+   "player_fumbles_lost",
+   "player_kicking_points",
+   "player_last_td",
+   "player_longest_completion",
+   "player_pass_attempts",
+   "player_pass_completions",
+   "player_pass_interceptions",
+   "player_pass_rush_yds",
+   "player_pass_tds",
+   "player_pass_yds",
+   "player_reception_longest",
+   "player_reception_targets",
+   "player_reception_tds",
+   "player_reception_yds",
+   "player_receptions",
+   "player_rush_attempts",
+   "player_rush_longest",
+   "player_rush_reception_yds",
+   "player_rush_tds",
+   "player_rush_yds",
+   "player_sacks",
+   "player_solo_tackles",
+   "player_tackles_assists"
+  ],
+  "propline": "ok",
+  "propline_quotes": 10129,
+  "propline_players": 503,
   "rankings": "ok",
   "box_scores": "ok",
   "published_stats": "ok",
-  "published_players": 404,
+  "published_players": 405,
   "sleeper_status": "ok",
   "history": "ok",
   "grading": "ok"
  },
  "coverage": {
-  "KC-SF": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 15,
-   "rec": 15,
-   "tds": 20
-  },
-  "NE-NYJ": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 4,
-   "rec_yds": 12,
-   "rec": 12,
-   "tds": 19
-  },
-  "LAC-MIA": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 4,
-   "rec_yds": 9,
-   "rec": 9,
-   "tds": 20
-  },
-  "MIN-WAS": {
+  "LA-SEA": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -47,7 +66,31 @@
    "rec": 0,
    "tds": 0
   },
-  "LA-SEA": {
+  "CAR-PIT": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 12,
+   "rec": 12,
+   "tds": 22
+  },
+  "ATL-TB": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 10,
+   "rec": 10,
+   "tds": 22
+  },
+  "ARI-NO": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 12,
+   "rec": 12,
+   "tds": 22
+  },
+  "CHI-GB": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -63,7 +106,39 @@
    "rec": 0,
    "tds": 0
   },
-  "CHI-GB": {
+  "MIN-WAS": {
+   "pass_yds": 0,
+   "pass_tds": 0,
+   "rush_yds": 0,
+   "rec_yds": 0,
+   "rec": 0,
+   "tds": 0
+  },
+  "LAC-MIA": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 4,
+   "rec_yds": 9,
+   "rec": 9,
+   "tds": 20
+  },
+  "KC-SF": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 15,
+   "rec": 15,
+   "tds": 20
+  },
+  "DAL-JAX": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 13,
+   "rec": 13,
+   "tds": 23
+  },
+  "BUF-DEN": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -79,13 +154,29 @@
    "rec": 0,
    "tds": 0
   },
-  "ATL-TB": {
+  "BAL-CLE": {
    "pass_yds": 2,
    "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 10,
-   "rec": 10,
-   "tds": 22
+   "rush_yds": 7,
+   "rec_yds": 14,
+   "rec": 14,
+   "tds": 18
+  },
+  "NE-NYJ": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 4,
+   "rec_yds": 12,
+   "rec": 12,
+   "tds": 19
+  },
+  "DET-NYG": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 5,
+   "rec_yds": 6,
+   "rec": 6,
+   "tds": 20
   },
   "LV-TEN": {
    "pass_yds": 2,
@@ -94,54 +185,6 @@
    "rec_yds": 11,
    "rec": 11,
    "tds": 21
-  },
-  "ARI-NO": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 11,
-   "rec": 11,
-   "tds": 22
-  },
-  "BUF-DEN": {
-   "pass_yds": 0,
-   "pass_tds": 0,
-   "rush_yds": 0,
-   "rec_yds": 0,
-   "rec": 0,
-   "tds": 0
-  },
-  "BAL-CLE": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 7,
-   "rec_yds": 13,
-   "rec": 13,
-   "tds": 18
-  },
-  "DAL-JAX": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 13,
-   "rec": 13,
-   "tds": 23
-  },
-  "DET-NYG": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 6,
-   "rec": 6,
-   "tds": 19
-  },
-  "CAR-PIT": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 12,
-   "rec": 12,
-   "tds": 22
   }
  }
 }
