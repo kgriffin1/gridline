@@ -1,12 +1,11 @@
 """PropLine: sportsbook player props, blended with Kalshi. Needs the PROPLINE_KEY repository secret; without it this step is skipped.
 Their terms allow using the odds and showing single values, but not republishing the feed. So nothing raw is saved, and only the number of books reaches the site.
 The key travels in a header, never in a web address, so it can't end up in an error message or a log."""
-import json, re, time, urllib.request, urllib.error
+import gzip, json, time, urllib.request, urllib.error
 
 BASE = "https://api.prop-line.com/v1/sports/football_nfl"
-STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_fumbles_lost":"fum","player_anytime_td":"tds","player_2plus_td":"tds"}
+STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_pass_interceptions":"ints","player_fumbles_lost":"fum","player_anytime_td":"tds","player_2plus_td":"tds"}
 YESNO = {"player_fumbles_lost":1,"player_anytime_td":1,"player_2plus_td":2}      # quoted as yes/no, with no number
-INTS = re.compile(r"^player_(pass(ing)?_)?(ints?|interceptions?)(_thrown)?$")
 # read directly already, or fixed-payout pick'em games whose "prices" are not odds
 SKIP = {"kalshi","polymarket","polymarket_us","prizepicks","underdog","sleeper","dabble","parlayplay","pick6","draftkings_pick6","betr","courtside","rebet","fliff","sportzino","onyx"}
 
@@ -21,24 +20,22 @@ def fair(o, u):
 def call(path, key, log):
     for i in range(3):
         try:
-            r = urllib.request.urlopen(urllib.request.Request(BASE+path, headers={"X-API-Key":key,"User-Agent":"gridline/1.0","Accept":"application/json"}), timeout=60)
+            r = urllib.request.urlopen(urllib.request.Request(BASE+path, headers={"X-API-Key":key,"User-Agent":"gridline/1.0","Accept":"application/json","Accept-Encoding":"gzip"}), timeout=60)
             left = r.headers.get("X-Daily-Remaining")
             if left: log["propline_requests_left"] = int(left)
-            time.sleep(.3); return json.loads(r.read())
+            time.sleep(.3); b = r.read(); return json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b)
         except urllib.error.HTTPError as e:
             if e.code in (400, 401, 403, 404) or i == 2: raise RuntimeError(f"PropLine answered {e.code}") from None      # "from None": no request details in the log
             time.sleep(min(30, float(e.headers.get("Retry-After") or 3*(i+1))))
 
 def fetch(key, games, log):
-    """games: {(away, home) team names} still to be played -> list of event odds"""
-    out, seen = [], set(); ev = call("/events", key, log); ev = ev.get("events", ev.get("data", [])) if isinstance(ev, dict) else ev
+    """games: {(away, home) team names} still to be played -> list of event odds. One request for the list, then one per game."""
+    out = []; ev = call("/events", key, log); ev = ev.get("events", ev.get("data", [])) if isinstance(ev, dict) else ev; ask = ",".join(sorted(STAT))
     for e in ev:
         if (e.get("away_team"), e.get("home_team")) not in games: continue
-        have = {m.get("key") for m in call(f"/events/{e['id']}/markets", key, log)}; seen |= have
-        want = [m for m in have if m in STAT or INTS.match(m or "")]
-        if want: out.append(call(f"/events/{e['id']}/odds?markets={','.join(sorted(want))}", key, log))
-    F = [(bk["key"], str(o.get("name")).lower()[:6], o.get("description") or m.get("description")) for ev in out for bk in ev.get("bookmakers", []) for m in bk.get("markets", []) if m.get("key") == "player_fumbles_lost" for o in m.get("outcomes", [])]
-    log["propline_fumbles"] = dict(books=sorted({x[0] for x in F}), sides=sorted({x[1] for x in F}), players=len({x[2] for x in F}))      # counts only
+        try: out.append(call(f"/events/{e['id']}/odds?markets={ask}", key, log))
+        except RuntimeError as x:
+            if "404" not in str(x): raise                 # a game with no props yet is fine, a refused key is not
     log["propline_games"] = len(out); return out
 
 def quotes(raw, names):
@@ -53,7 +50,7 @@ def quotes(raw, names):
             if dfs and bk["key"] != "underdog": continue
             L = {}
             for m in bk.get("markets", []):
-                st = STAT.get(m.get("key")) or ("ints" if INTS.match(m.get("key") or "") else None)
+                st = STAT.get(m.get("key"))
                 if dfs and st != "fum": continue                                                                      # Underdog is the only one with fumble lines
                 if not st or m.get("period") or m.get("suspended_at") or m.get("team"): continue                       # full game, open lines only
                 for o in m.get("outcomes", []):
@@ -71,6 +68,7 @@ def quotes(raw, names):
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
                     if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append((n in two, p))
+    import collections; print("BOOKS", collections.Counter((bk.get("key"), STAT.get(m.get("key"))) for ev in raw for bk in ev.get("bookmakers", []) for m in bk.get("markets", []) if m.get("key") in ("player_receptions","player_rush_yds")).most_common(90))
     rows = []
     for (aw, hm, pl, st, n), v in acc.items():
         both = sorted(p for t, p in v if t); k = len(both)

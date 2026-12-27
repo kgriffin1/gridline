@@ -47,7 +47,7 @@ def main():
     pk = (os.environ.get("PROPLINE_KEY") or "").strip()
     if pk:                                                # sportsbook props, blended with Kalshi for games still to be played
         nm = {v: t for t, v in FULL.items()}; inv = {t: v for v, t in nm.items()}; games = {(inv[s["opp"]], inv[t]) for t, s in sched.items() if s["home"] and s["ko"] > now}
-        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
+        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); _probe(pk); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
     ecr = attempt("rankings", lambda: S.csv(S.ECR), log)
     if ecr is not None:
         ecr["pos"] = ecr.page_pos; ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
@@ -70,6 +70,19 @@ def main():
     json.dump(dict(at=now, week=week, props=len(pr), rankings=len(ga), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)
     print(json.dumps(log, indent=1))
     if raw and not log.get("kalshi_quotes"): sys.exit("Kalshi answered but no quotes were read: the format may have changed. The raw file is saved.")
+
+def _probe(pk):
+    import urllib.request, collections
+    B = collections.Counter(); K = collections.defaultdict(collections.Counter); f = propline.call
+    def rep(path):
+        old = propline.BASE; propline.BASE = "https://api.prop-line.com/v1"
+        try: return f(path, pk, {})
+        finally: propline.BASE = old
+    for p in ("/books/accuracy?days=120&sport=football_nfl",):
+        try:
+            r = rep(p); print("ACC", p, {k: r.get(k) for k in ("days","sport","total_props","method")})
+            for b in r.get("books", []): print("ACC", b.get("key"), b.get("props"), b.get("skill_bp"), b.get("skill_ci95_bp"), b.get("verdict"), b.get("margin_pct"))
+        except Exception as e: print("ACC failed", type(e).__name__, str(e)[:80])
 
 def _mk(p): os.makedirs(os.path.dirname(p), exist_ok=True); return p
 if __name__ == "__main__": main()
