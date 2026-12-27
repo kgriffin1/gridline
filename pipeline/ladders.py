@@ -86,7 +86,9 @@ def simulate(pos, dists, model, n=20000, seed=7):
     base = .04*g("pass_yds")+.1*(g("rush_yds")+g("rec_yds"))+6*g("tds")
     if pos == "QB":
         x4 = base+4*g("pass_tds"); q = np.minimum((x4.argsort().argsort()*5)//n, 4)
-        X["ints"], X["fum"] = (pick(q, model["qb"][t], rng) for t in ("int_by_quintile", "fum_by_quintile")); T = X["ints"]+2*X["fum"]
+        X["ints"], X["fum"] = (pick(q, model["qb"][t], rng) for t in ("int_by_quintile", "fum_by_quintile"))
+        if "ints" in dists: X["ints"] = dists["ints"].ppf(((X["ints"]+rng.random(n)).argsort().argsort()+.5)/n)      # market odds, same tie to the rest of his day
+        T = X["ints"]+2*X["fum"]
         out = {"p4": x4-T, "p6": x4+2*g("pass_tds")-T}
     else:
         us = model["usage"]; X["fum"] = rng.poisson(us["fum_per_touch"][pos]*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]

@@ -51,8 +51,12 @@ def main():
     pool = ThreadPoolExecutor(20); wk = None
     for g in todo.itertuples():
         path = f"data/history/{season}/w{g.week:02d}.json"; os.makedirs(os.path.dirname(path), exist_ok=True); H = json.load(open(path)) if os.path.exists(path) else {}; gid = f"{g.away_team}@{g.home_team}"
-        if gid in H and not probe: continue
+        have = {r[0] for r in H.get(gid, [])}
+        if gid in H and "ints" in have and not probe: continue
         day = g.ko.tz_convert("America/New_York").date(); tk = next((v for (t, d), v in ev.items() if t==frozenset((g.away_team, g.home_team)) and abs((d-day).days) <= 1), {}); t1 = int(g.ko.timestamp())-3600; t0 = t1-86400; rows, n = [], 0
+        if gid in H and not probe:                        # already downloaded before interceptions were added: fetch only those
+            tk = {s: e for s, e in tk.items() if S.SERIES[s] == "ints"}; rows = list(H[gid])
+            if not tk: continue
         for s, e in tk.items():
             old = g.ko+pd.Timedelta(hours=5) < cut; ms = [] if old else pages("/markets", "markets", event_ticker=e, limit=1000)
             if not ms: ms = pages("/historical/markets", "markets", event_ticker=e, limit=1000); old = bool(ms)

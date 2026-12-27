@@ -4,7 +4,7 @@ import pandas as pd
 from common import team
 
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
-SERIES = {"KXNFLPASSYDS":"pass_yds","KXNFLPASSTDS":"pass_tds","KXNFLRSHYDS":"rush_yds","KXNFLRECYDS":"rec_yds","KXNFLREC":"rec","KXNFLTD":"tds"}
+SERIES = {"KXNFLPASSYDS":"pass_yds","KXNFLPASSTDS":"pass_tds","KXNFLRSHYDS":"rush_yds","KXNFLRECYDS":"rec_yds","KXNFLREC":"rec","KXNFLTD":"tds","KXNFLPASSINT":"ints"}
 ODDS = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
 MARKETS = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_anytime_td":"tds"}
 NFLVERSE = "https://github.com/nflverse/nflverse-data/releases/download"
