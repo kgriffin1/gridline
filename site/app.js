@@ -152,7 +152,7 @@ function table(job, r, seatd, meta, showCur, B) {
 }
 function dens(a, xs) { const s = Array.from(a).sort((x, y) => x - y), Q = i => s[Math.min(s.length - 1, Math.floor(i * s.length))], bw = (Q(.84) - Q(.16)) * .13 + .3, pts = []; for (let i = 0; i < 300; i++) pts.push(Q((i + .5) / 300)); return xs.map(x => { let t = 0; for (const p of pts) { const z = (x - p) / bw; t += Math.exp(-z * z / 2); } return t; }); }
 let LV = 'best', lastRes = null, stale = false;
-$('slb').onclick = e => { const k = e.target.closest('[data-app]'); if (k) return appPick(k.dataset.app); if (e.target.closest('#appGo') && !mem.get('appLink', {}).ok) setTimeout(() => appPick('ask'), 600); };
+$('slb').onclick = e => { const k = e.target.closest('[data-app]'); if (k) { mem.set('slk', k.dataset.app); $('slb').innerHTML = sleeperBox(); } };
 $('res').onclick = e => { const b = e.target.closest('[data-pl]'); if (!b || !lastRes) return; const j = lastRes[0], p = j.players[+b.dataset.pl]; open_(p.id, { rec: j.rec, ptd: j.ptd, adj: j.adj, id: p.id, live: !!p.live, score: p.live ? p.live.pts : p.started && !p.pending ? p.fixed : null }); };
 function draw_(job, r, meta) {
   lastRes = [job, r, meta]; stale = $('p-matchup').hidden; const showCur = LV === 'cur' && meta.starters !== false;
@@ -193,6 +193,7 @@ const sg = x => String(Math.round(x * 100) / 100).replace('-', '−');
 /* League rules the projections leave out, named so nobody is misled */
 function unmodeled(sc) { const T = { pass_yd: ['passing yards', .04], rush_yd: ['rushing yards', .1], rec_yd: ['receiving yards', .1], rush_td: ['rushing TDs', 6], rec_td: ['receiving TDs', 6] }, o = Object.entries(T).filter(([k, [, d]]) => sc[k] != null && Math.abs(sc[k] - d) > 1e-6).map(([k, [n]]) => `${n} at ${sc[k]} points`); if (sc.bonus_rec_te) o.push('tight end premium'); if (Object.keys(sc).some(k => /^bonus_(pass|rush|rec)_(yd|td|att|cmp)|^bonus_fd|_fd$|_40p$|_50p$/.test(k) && sc[k])) o.push('big-game, first-down or long-play bonuses'); if (sc.rec != null && ![0, .5, 1].includes(sc.rec)) o.push(`${sc.rec} points per catch`); if (sc.pass_td != null && ![4, 6].includes(sc.pass_td)) o.push(`${sc.pass_td}-point passing TDs`); return o; }
 function league(me) {
+  if (BD.id) { mem.set('team', { ...mem.get('team', {}), [BD.id]: me }); $('slb').innerHTML = sleeperBox(); }
   const { l, R, X } = BD, mm = X.find(x => x.roster_id === me), mine = (R && R.find(r => r.roster_id === me)) || {}; if (!mm) throw Error('Your team has no matchup this week');
   const op = mm.matchup_id != null ? X.filter(x => x.matchup_id === mm.matchup_id && x.roster_id !== me) : [], field = X.every(x => x.matchup_id == null), others = field ? X.filter(x => x.roster_id !== me && (x.starters || []).some(i => i && i !== '0')) : op; if (!others.length) throw Error(`Your team has no Week ${D.week} opponent, so it’s on a bye or out of the playoffs`);
   const sc = l ? l.scoring_settings || {} : { rec: { std: 0, half: .5, ppr: 1 }[S.rec], pass_td: +S.ptd }, rec = (sc.rec ?? 0) >= .75 ? 'ppr' : (sc.rec ?? 0) >= .25 ? 'half' : 'std', ptd = (sc.pass_td ?? 4) >= 5 ? '6' : '4', adj = l ? adjOf(sc) : null, off = l ? unmodeled(sc) : [], pts = {}; X.forEach(x => Object.assign(pts, x.players_points || {}));
@@ -201,18 +202,15 @@ function league(me) {
   run(build({ slots: keep.map(i => slots[i]), starters: keep.map(i => st0[i]), roster: mm.players || mine.players || [], bench0: [...(mine.reserve || []), ...(mine.taxi || [])].filter(i => !st0.includes(i)), opps: others.map(x => keep.map(i => (x.starters || [])[i])), oppRow: field ? null : keep.map(i => (op[0].starters || [])[i]), taken: new Set([...(R || []).flatMap(r => r.players || []), ...X.flatMap(x => x.players || [])]), points: pts, rec, ptd, adj }), { redo: () => league(me), me: teamName(me), opp: field ? '' : teamName(op[0].roster_id), field });
 }
 
-/* ---------- Sleeper links ---------- */
-/* Android hands sleeper.com links to the Sleeper app, which ignores the address. Naming Chrome in the link keeps it in the browser.
-   Sleeper documents no app address for a team, so the app button walks through the likely ones and remembers the one that worked. */
-const DROID = /android/i.test(navigator.userAgent), webTeam = id => `https://sleeper.com/leagues/${id}/team`, intent = (path, scheme, pkg, id) => `intent://${path}#Intent;scheme=${scheme};package=${pkg};S.browser_fallback_url=${encodeURIComponent(webTeam(id))};end`;
-const APPL = [id => [`leagues/${id}/team`, 'sleeperbot'], id => [`sleeper.app/leagues/${id}/team`, 'https'], id => [`leagues/${id}/team`, 'sleeper'], id => [`sleeper.com/leagues/${id}`, 'https'], id => [`league/${id}`, 'sleeperbot']];
+/* ---------- Sleeper link ---------- */
+/* sleeper.com/leagues/{league}/... always lands on the app's Matchup tab, whatever follows (tested on Android, December 2026).
+   sleeper.com/roster/{league}/{team} is Sleeper's page for one team, so it is tried first; the league link is one tap away if it misses. */
+const DROID = /android/i.test(navigator.userAgent), webTeam = id => `https://sleeper.com/leagues/${id}/team`, intent = (path, scheme, web) => `intent://${path}#Intent;scheme=${scheme};package=com.sleeperbot;S.browser_fallback_url=${encodeURIComponent(web)};end`;
 function sleeperBox() {
-  const id = mem.get('league', ''), a = mem.get('appLink', { i: 0, ok: false }); if (!/^\d{12,}$/.test(id)) return '';
-  if (!DROID) return `<div class="row sl2"><a class="open" href="${webTeam(id)}" target="_blank" rel="noopener">Open my team in Sleeper</a></div>`;
-  const none = a.i >= APPL.length, web = `<a class="open${a.ok ? ' alt' : ''}" href="${esc(intent(`sleeper.com/leagues/${id}/team`, 'https', 'com.android.chrome', id))}">Sleeper website</a>`, app = none ? '' : `<a class="open${a.ok ? '' : ' alt'}" id="appGo" href="${esc(intent(...APPL[a.i](id), 'com.sleeperbot', id))}">Sleeper app</a>`;
-  return `<div class="row sl2">${web}${app}</div>` + (none ? '<p class="dim sm">None of the app links opened your team. <button type="button" class="lkb" data-app="reset">Try them again</button></p>' : a.asked ? `<p class="sm" style="margin:8px 0 6px">Did the app open your team? That was link ${a.i + 1} of ${APPL.length}; Sleeper doesn’t publish the right one.</p><div class="row"><button type="button" data-app="ok">Yes, keep it</button><button type="button" data-app="next">No, use the next link</button></div>` : `<p class="dim sm" style="margin:6px 0 0">Opens your team. ${a.ok ? '<button type="button" class="lkb" data-app="ask">App link stopped working?</button>' : 'The website asks you to sign in the first time.'}</p>`);
+  const id = mem.get('league', ''), r = mem.get('team', {})[id]; if (!/^\d{12,}$/.test(id)) return ''; const btn = (h, t, x = '') => `<p style="margin:12px 0 0"><a class="open" href="${esc(h)}"${x}>${t}</a></p>`;
+  if (!DROID) return btn(webTeam(id), 'Open my team in Sleeper', ' target="_blank" rel="noopener"');
+  const lg = r == null || mem.get('slk', 'team') === 'league'; return btn(lg ? intent(`leagues/${id}/team`, 'sleeper', webTeam(id)) : intent(`sleeper.com/roster/${id}/${r}`, 'https', `https://sleeper.com/roster/${id}/${r}`), lg ? 'Open my league in Sleeper' : 'Open my team in Sleeper') + (r == null ? '' : `<p class="dim sm" style="margin:0"><button type="button" class="lkb" style="padding-left:0" data-app="${lg ? 'team' : 'league'}">${lg ? 'Try the team link again' : 'Wrong page? Use the league link instead'}</button></p>`);
 }
-function appPick(k) { const a = mem.get('appLink', { i: 0, ok: false }); mem.set('appLink', k === 'ok' ? { i: a.i, ok: true } : k === 'reset' ? { i: 0, ok: false } : k === 'ask' ? { ...a, ok: false, asked: true } : { i: a.i + 1, ok: false }); $('slb').innerHTML = sleeperBox(); }
 
 /* ---------- league ---------- */
 let HX = null, LG = null, DM = 'all', DS = 'pct'; const FI = { QB: ['p4', 'p6'], K: ['all'], DST: ['all'] };
