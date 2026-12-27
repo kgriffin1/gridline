@@ -71,16 +71,19 @@ def from_props(quotes, roster, sched, model, now, form=None, pub=None):
         r, pos = v["r"], v["r"]["pos"]
         if NEED[pos] not in v["q"] and not ("rec_yds" in v["q"] or "rec" in v["q"]): continue
         if pos == "QB" and "pass_yds" not in v["q"]: continue
-        D, props = {}, []
+        D, props, books = {}, [], {}
         for st, L in v["q"].items():
             by = {}
             for x in L: by.setdefault(x["n"], []).append(x)
             an = [(n, float(np.average([x["p"] for x in xs], weights=[x["w"] for x in xs])), sum(x["w"] for x in xs)) for n, xs in by.items()]
             D[st] = fit(st, an)
-            props += [[st, n, round(p*100,1), "/".join(sorted({x["book"] for x in by[n]})), by[n][0]["bid"], by[n][0]["ask"]] for n, p, _ in sorted(an)]
+            for n in sorted(by):                              # sportsbook lines shape the forecast but are not listed (PropLine's terms)
+                o = [x for x in by[n] if "books" not in x]
+                if o: props.append([st, n, round(float(np.average([x["p"] for x in o], weights=[x["w"] for x in o]))*100,1), "/".join(sorted({x["book"] for x in o})), o[0]["bid"], o[0]["ask"]])
+            if any("books" in x for x in L): books[st] = max(x.get("books", 0) for x in L)
         b = base(sched, r, nm, pos, tm); given, est = impute(pos, D, model, (form or {}).get((key(nm), pos)), (pub or {}).get(b["id"]))
         X, means = simulate(pos, D, model)
-        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, pub=given, stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
+        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, pub=given, books=books, stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
         out.append(b)
     return out

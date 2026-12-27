@@ -9,7 +9,7 @@ Prop-based fantasy football projections, a win-probability lineup optimizer for 
 3. Open **Actions → Update projections → Run workflow**. The site address appears on the finished run.
 4. On an Android phone, open that address in Chrome and choose **Add to Home screen → Install**.
 
-An `ODDS_API_KEY` repository secret is optional. Without it, players missing from Kalshi use the rankings fallback.
+A `PROPLINE_KEY` repository secret is optional and blends sportsbook props from PropLine with Kalshi's. Nothing raw from PropLine is saved, because its terms don't allow republishing the feed. An `ODDS_API_KEY` repository secret is optional. Without it, players missing from Kalshi use the rankings fallback.
 
 ## What runs, and when
 

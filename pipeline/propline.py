@@ -1,0 +1,66 @@
+"""PropLine: sportsbook player props, blended with Kalshi. Needs the PROPLINE_KEY repository secret; without it this step is skipped.
+Their terms allow using the odds and showing single values, but not republishing the feed. So nothing raw is saved, and only the number of books reaches the site.
+The key travels in a header, never in a web address, so it can't end up in an error message or a log."""
+import json, re, time, urllib.request, urllib.error
+
+BASE = "https://api.prop-line.com/v1/sports/football_nfl"
+STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec"}
+INTS = re.compile(r"^player_(pass(ing)?_)?(ints?|interceptions?)(_thrown)?$")
+# read directly already, or fixed-payout pick'em games whose "prices" are not odds
+SKIP = {"kalshi","polymarket","polymarket_us","prizepicks","underdog","sleeper","dabble","parlayplay","pick6","draftkings_pick6","betr","courtside","rebet","fliff","sportzino","onyx"}
+
+def implied(o): return 100/(o+100) if o > 0 else -o/(100-o)
+
+def call(path, key, log):
+    for i in range(3):
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(BASE+path, headers={"X-API-Key":key,"User-Agent":"gridline/1.0","Accept":"application/json"}), timeout=60)
+            left = r.headers.get("X-Daily-Remaining")
+            if left: log["propline_requests_left"] = int(left)
+            time.sleep(.3); return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 403, 404) or i == 2: raise RuntimeError(f"PropLine answered {e.code}") from None      # "from None": no request details in the log
+            time.sleep(min(30, float(e.headers.get("Retry-After") or 3*(i+1))))
+
+def fetch(key, games, log):
+    """games: {(away, home) team names} still to be played -> list of event odds"""
+    out, seen = [], set(); ev = call("/events", key, log); ev = ev.get("events", ev.get("data", [])) if isinstance(ev, dict) else ev
+    for e in ev:
+        if (e.get("away_team"), e.get("home_team")) not in games: continue
+        have = {m.get("key") for m in call(f"/events/{e['id']}/markets", key, log)}; seen |= have
+        want = [m for m in have if m in STAT or INTS.match(m or "")]
+        if want: out.append(call(f"/events/{e['id']}/odds?markets={','.join(sorted(want))}", key, log))
+    log["propline_markets"] = sorted(m for m in seen if m and m.startswith("player_")); return out
+
+def quotes(raw, names):
+    """Two-sided prices give each book's fair chance; its one-sided alternate lines are scaled to agree with them. A book with no two-sided line for a stat is ignored.
+    -> the same rows as Kalshi: away, home, player, stat, n (X >= n), p, w"""
+    acc = {}
+    for ev in raw:
+        aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
+        if ev.get("live") or not aw or not hm: continue
+        for bk in ev.get("bookmakers", []):
+            if bk.get("key") in SKIP: continue
+            L = {}
+            for m in bk.get("markets", []):
+                st = STAT.get(m.get("key")) or ("ints" if INTS.match(m.get("key") or "") else None)
+                if not st or m.get("period") or m.get("suspended_at") or m.get("team"): continue                       # full game, open lines only
+                for o in m.get("outcomes", []):
+                    pt, pr, nm = o.get("point"), o.get("price"), str(o.get("name", "")).lower(); side = "o" if nm in ("over","yes") else "u" if nm in ("under","no") else None
+                    if pt is None or not pr or abs(pr) < 100 or side is None: continue
+                    if o.get("last_seen_at") and m.get("last_update") and o["last_seen_at"][:16] < m["last_update"][:16]: continue   # pulled by the book
+                    n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1               # "50+" is 50 or more; over 49.5 is too
+                    L.setdefault((o.get("description") or m.get("description"), st), {}).setdefault(n, {})[side] = implied(pr)
+            for (pl, st), d in L.items():
+                two = {n: v["o"]/(v["o"]+v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}
+                if not two or not pl: continue
+                from math import log as ln
+                n0 = min(two, key=lambda n: abs(two[n]-.5)); g = max(ln(two[n0])/ln(d[n0]["o"]), 1)
+                for n, v in d.items():
+                    p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
+                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append(p)
+    rows = []
+    for (aw, hm, pl, st, n), v in acc.items():
+        v.sort(); k = len(v); p = (v[(k-1)//2]+v[k//2])/2
+        rows.append(dict(away=aw, home=hm, player=pl, stat=st, n=n, p=p, w=8.*min(k, 6), bid=None, ask=None, book="Sportsbooks", books=k))
+    return rows

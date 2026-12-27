@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, merge, utc, fp_ranks
-import export, usage
+import export, usage, propline
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -44,6 +44,10 @@ def main():
                 ids = [e["id"] for e in ev if "-".join(sorted((nm.get(e["away_team"],"?"), nm.get(e["home_team"],"?")))) in gaps and e["id"] not in done]
                 r, left = S.odds_raw(ids, k); S.save(f"{snap}odds-{stamp}.json.gz", r); log["odds_credits_left"] = left; return S.odds_quotes(r, nm)
             q += attempt("odds_api", odds, log, [])
+    pk = (os.environ.get("PROPLINE_KEY") or "").strip()
+    if pk:                                                # sportsbook props, blended with Kalshi for games still to be played
+        nm = {v: t for t, v in FULL.items()}; inv = {t: v for v, t in nm.items()}; games = {(inv[s["opp"]], inv[t]) for t, s in sched.items() if s["home"] and s["ko"] > now}
+        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); log["propline_quotes"] = len(books); log["propline_players"] = len({x["player"] for x in books}); q += books
     ecr = attempt("rankings", lambda: S.csv(S.ECR), log)
     if ecr is not None:
         ecr["pos"] = ecr.page_pos; ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
