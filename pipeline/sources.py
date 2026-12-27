@@ -134,3 +134,7 @@ def sleeper_status(path, sched):
     d = json.loads(get(SLEEPER)[0]); assert len(d) > 2000, "short answer"
     st = {i: [p["injury_status"], p.get("injury_body_part") or ""] for i, p in d.items() if p and p.get("injury_status") and p.get("position") in ("QB","RB","FB","WR","TE","K")}
     json.dump({"at": now.strftime("%Y-%m-%dT%H:%MZ"), "st": st}, open(path, "w"), separators=(",", ":"))
+
+def box_scores(season):
+    """This season's and last season's player box scores, for recent usage."""
+    return pd.concat([csv(f"{NFLVERSE}/stats_player/stats_player_week_{y}.csv") for y in (season-1, season)], ignore_index=True)

@@ -60,24 +60,43 @@ class Count:
 def fit(stat, anchors):
     return Yards(anchors, stat) if stat in YARDS else Count(anchors)
 
+class Negbin:
+    """Catches with no market: a negative binomial around the expected number."""
+    def __init__(self, mean, r): self.F = nbinom.cdf(np.arange(25), r, r/(r+max(mean, .01)))
+    def ppf(self, u): return np.minimum((np.asarray(u)[:, None] > self.F[None]).sum(1), 24).astype(float)
+
+class Carries:
+    """Rushing yards for someone who often gets no carry: zero, or an exponential amount."""
+    def __init__(self, mean, if_any): self.a = max(if_any, mean/.95); self.p = min(max(mean, 0)/self.a, .95)
+    def ppf(self, u): v = np.maximum((np.asarray(u)-(1-self.p))/max(self.p, 1e-9), 0); return -np.log(np.maximum(1-v, 1e-6))*self.a
+
+class PerCatch:
+    """Receiving yards with no market: added up catch by catch, so no catches means no yards."""
+    def __init__(self, ypc, shape): self.ypc, self.k = ypc, shape
+    def given(self, rec, rng): return rng.gamma(np.maximum(rec*self.k, 1e-9), self.ypc/self.k)*(rec > 0)
+
 def simulate(pos, dists, model, n=20000, seed=7):
-    """Correlated stat lines -> {format: sorted points}; also returns mean stats."""
+    """Correlated stat lines -> {format: sorted points}; also returns {stat: [average, median]}."""
     rng = np.random.default_rng(seed); w = model["within"][pos]; k = len(w["stats"])
     z = rng.standard_normal((n//2, k)); z = np.r_[z, -z]@np.linalg.cholesky(np.array(w["R"])).T; u = norm.cdf(z)
-    X = {s: (dists[s].ppf(u[:, i]) if s in dists else np.zeros(n)) for i, s in enumerate(w["stats"])}
-    if pos == "TE": X["rush_yds"] = np.zeros(n)
+    X = {s: (dists[s].ppf(u[:, i]) if s in dists else np.zeros(n)) for i, s in enumerate(w["stats"]) if not isinstance(dists.get(s), PerCatch)}
+    if isinstance(dists.get("rec_yds"), PerCatch): X["rec_yds"] = dists["rec_yds"].given(X["rec"], rng)
+    if "rush_yds" not in X: X["rush_yds"] = dists["rush_yds"].ppf(rng.random(n)) if "rush_yds" in dists else np.zeros(n)      # tight ends
     g = lambda s: X.get(s, 0)
     base = .04*g("pass_yds")+.1*(g("rush_yds")+g("rec_yds"))+6*g("tds")
     if pos == "QB":
-        x4 = base+4*g("pass_tds"); q = np.minimum((x4.argsort().argsort()*5)//n, 4); T = turnovers(q, model, rng)
+        x4 = base+4*g("pass_tds"); q = np.minimum((x4.argsort().argsort()*5)//n, 4)
+        X["ints"], X["fum"] = (pick(q, model["qb"][t], rng) for t in ("int_by_quintile", "fum_by_quintile")); T = X["ints"]+2*X["fum"]
         out = {"p4": x4-T, "p6": x4+2*g("pass_tds")-T}
     else:
+        us = model["usage"]; X["fum"] = rng.poisson(us["fum_per_touch"][pos]*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
-    return out, {s: float(np.mean(v)) for s, v in X.items() if s in dists}
+    return out, {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
 
-def turnovers(quint, model, rng):
-    C = np.cumsum(model["qb"]["turnover_by_quintile"], 1); r = rng.random(len(quint))
-    return (r[:, None] > C[quint][:, :-1]).sum(1)
+def pick(quint, table, rng):
+    C = np.cumsum(table, 1); r = rng.random(len(quint)); return (r[:, None] > C[quint][:, :-1]).sum(1).astype(float)
+
+def turnovers(quint, model, rng): return pick(quint, model["qb"]["turnover_by_quintile"], rng)      # points, used by bootstrap.py
 
 def quantiles(x):
     return np.quantile(x, LEVELS)

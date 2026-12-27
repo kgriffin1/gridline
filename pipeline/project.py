@@ -2,7 +2,8 @@
 import json, os, sys, datetime as dt
 import numpy as np, pandas as pd
 from common import key, team
-from ladders import fit, simulate, quantiles, YARDS, turnovers, LEVELS
+from ladders import fit, simulate, quantiles, YARDS, LEVELS, Negbin, Carries, PerCatch
+from usage import catches
 import gamma_fallback as gf
 
 SKILL = ("QB","RB","WR","TE")
@@ -37,21 +38,25 @@ def base(sched, r, name, pos, tm):
 
 YPC = {"RB":7.4,"WR":12.6,"TE":10.6}; TD_PER_YD = {"QB":1/95,"RB":1/125,"WR":1/165,"TE":1/150}
 
-def impute(pos, D):
-    """A stat with no market is estimated from the ones that have one, never left at zero."""
+def impute(pos, D, model, f=None):
+    """A stat with no market is estimated from the ones that have one and from recent box scores, never left at zero."""
     u = (np.arange(2000)+.5)/2000; mean = {k: float(v.ppf(u).mean()) for k, v in D.items()}; est = []
     def put(k, v): D[k] = v; mean[k] = float(v.ppf(u).mean()); est.append(k)
+    us = model["usage"]; f = f or us["prior"][pos]
     pois = lambda m: fit("rec", [(1, 1-np.exp(-max(m, .02)), 1)])
     if pos == "QB":
         if "pass_tds" not in D: put("pass_tds", pois(mean["pass_yds"]/155))
-        if "rush_yds" not in D: put("rush_yds", fit("rush_yds", [(12, .5, 1)]))
+        if "rush_yds" not in D: put("rush_yds", fit("rush_yds", [(max(2, round(f["rush_yds"]*.85)), .5, 1)]))
     else:
+        if "rush_yds" not in D: put("rush_yds", Carries(f["rush_yds"], us["wr_rush_if_any"]))
+        if pos == "RB" and "rec" not in D and "rec_yds" not in D:
+            m = catches(f, mean["rush_yds"], us); D["rec"], D["rec_yds"] = Negbin(m, us["catch_r"]), PerCatch(f["ypc"], us["catch_shape"]); mean.update(rec=m, rec_yds=m*f["ypc"]); est.extend(["rec", "rec_yds"])
         if "rec" in D and "rec_yds" not in D: put("rec_yds", fit("rec_yds", [(max(2, round(mean["rec"]*YPC[pos]*.85)), .5, 1)]))
         if "rec_yds" in D and "rec" not in D: put("rec", pois(mean["rec_yds"]/YPC[pos]))
     if "tds" not in D: put("tds", pois((mean.get("rush_yds", 0)+mean.get("rec_yds", 0))*TD_PER_YD[pos]))
     return est
 
-def from_props(quotes, roster, sched, model, now):
+def from_props(quotes, roster, sched, model, now, form=None):
     P = {}
     for q in quotes:
         r = roster.find(q["player"], (q["away"], q["home"]))
@@ -69,9 +74,9 @@ def from_props(quotes, roster, sched, model, now):
             an = [(n, float(np.average([x["p"] for x in xs], weights=[x["w"] for x in xs])), sum(x["w"] for x in xs)) for n, xs in by.items()]
             D[st] = fit(st, an)
             props += [[st, n, round(p*100,1), "/".join(sorted({x["book"] for x in by[n]})), by[n][0]["bid"], by[n][0]["ask"]] for n, p, _ in sorted(an)]
-        est = impute(pos, D)
+        est = impute(pos, D, model, (form or {}).get((key(nm), pos)))
         X, means = simulate(pos, D, model); b = base(sched, r, nm, pos, tm)
-        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, stats={k: round(m,2) for k,m in means.items()},
+        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
         out.append(b)
     return out

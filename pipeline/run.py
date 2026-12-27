@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, merge, utc, fp_ranks
-import export
+import export, usage
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -48,12 +48,13 @@ def main():
     if ecr is not None:
         ecr["pos"] = ecr.page_pos; ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
     if not q and ecr is None: sys.exit("No odds and no rankings: keeping the last projections.")
-    pr = from_props(q, R, sched, model, now); ga = from_ecr(ecr, R, sched, model, now) if ecr is not None else []
+    box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
+    pr = from_props(q, R, sched, model, now, form); ga = from_ecr(ecr, R, sched, model, now) if ecr is not None else []
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=ga, fp=fp_ranks(ecr, R, sched) if ecr is not None else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
-    attempt("history", lambda: print("rebuilt", catch_up(season, week, G, model)), log)
+    attempt("history", lambda: print("rebuilt", catch_up(season, week, G, model, box)), log)
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
