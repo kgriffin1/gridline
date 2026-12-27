@@ -1,7 +1,7 @@
 """Fetches the last pre-game Kalshi quotes for games already played: python pipeline/backfill_kalshi.py 2026 [--probe]
 Writes data/history/<season>/wNN.json: one entry per game with rows [stat, player, n, bid, ask], quoted one hour before kickoff.
 Recently settled markets sit on the live endpoints; older ones move to /historical, one market per call. Safe to rerun: finished games are skipped."""
-import sys, os, re, json, time, subprocess, threading, datetime as dt, urllib.parse, urllib.error
+import sys, os, re, json, gzip, time, subprocess, threading, datetime as dt, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import sources as S
@@ -80,7 +80,55 @@ def main():
         wk = g.week
     if os.environ.get("CI") and not probe: commit("Kalshi history: done")
 
+def windows(kos):
+    """Kickoff times that open a new round of lineup decisions; games starting within an hour of each other count as one."""
+    out = []
+    for k in sorted(set(kos)):
+        if not out or k-out[-1] > pd.Timedelta(hours=1): out.append(k)
+    return out
+
+def views():
+    """What later games looked like at each earlier kickoff of the same week: data/history/<season>/vNN.json.gz, game -> kickoff -> rows as above.
+    Lets the League tab judge a Thursday pick by what was known on Thursday. Only markets that were usable before their own kickoff are asked for."""
+    G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); G = G[(G.season==season)&(G.game_type=="REG")].copy(); now = pd.Timestamp.now("UTC")
+    G["ko"] = pd.to_datetime(G.gameday+" "+G.gametime).dt.tz_localize("America/New_York").dt.tz_convert("UTC"); cut = pd.Timestamp(api("/historical/cutoff")["market_settled_ts"]).tz_convert("UTC")
+    ev = {}
+    for s in S.SERIES:
+        for e in pages("/events", "events", series_ticker=s, limit=200):
+            m = re.search(r"-(\d\d)([A-Z]{3})(\d\d)[A-Z]+$", e["event_ticker"]); tm = S.split_teams(e["event_ticker"])
+            if m and tm: ev.setdefault((frozenset(tm), dt.datetime.strptime("".join(m.groups()), "%y%b%d").date()), {})[s] = e["event_ticker"]
+    pool = ThreadPoolExecutor(20); iso = lambda t: t.strftime("%Y-%m-%dT%H:%MZ")
+    for week in sorted(G[G.ko < now].week.unique(), reverse=True):
+        g_ = G[G.week==week]; W = [t for t in windows(g_.ko) if t < now]; path = f"data/history/{season}/v{week:02d}.json.gz"; own = f"data/history/{season}/w{week:02d}.json"
+        V = json.load(gzip.open(path, "rt")) if os.path.exists(path) else {}; H = json.load(open(own)) if os.path.exists(own) else {}; began = time.time(); asked = 0
+        for g in g_.itertuples():
+            gid = f"{g.away_team}@{g.home_team}"; T = [t for t in W if t <= g.ko-pd.Timedelta(hours=3) and iso(t) not in V.get(gid, {})]
+            if not T: continue
+            day = g.ko.tz_convert("America/New_York").date(); tk = next((v for (t, d), v in ev.items() if t==frozenset((g.away_team, g.home_team)) and abs((d-day).days) <= 1), {})
+            want = {(r[0], r[1], r[2]) for r in H.get(gid, [])}; t0, t1 = int(T[0].timestamp())-3600-86400, int(T[-1].timestamp())-3600; C, info = {}, {}
+            for s, e in tk.items():
+                old = g.ko+pd.Timedelta(hours=5) < cut; ms = [] if old else pages("/markets", "markets", event_ticker=e, limit=1000)
+                if not ms: ms = pages("/historical/markets", "markets", event_ticker=e, limit=1000); old = bool(ms)
+                ms = [(m["ticker"], re.match(r"\s*(.+?)\s*:\s*(\d+)\+", m.get("yes_sub_title") or m.get("title") or "")) for m in ms]
+                ms = [(t, (S.SERIES[s], a.group(1), int(a.group(2)))) for t, a in ms if a and not re.search(r"D/ST|Defense", a.group(1))]; ms = [x for x in ms if not want or x[1] in want]; info.update(ms); asked += len(ms)
+                if old:
+                    for (t, _), r in zip(ms, pool.map(lambda x: api(f"/historical/markets/{x[0]}/candlesticks", start_ts=t0, end_ts=t1, period_interval=60), ms)): C[t] = (r or {}).get("candlesticks")
+                else:
+                    for i in range(0, len(ms), 50):
+                        r = api("/markets/candlesticks", market_tickers=",".join(t for t, _ in ms[i:i+50]), start_ts=t0, end_ts=t1, period_interval=60) or {}
+                        for m in r.get("markets") or []: C[m.get("market_ticker") or m.get("ticker")] = m.get("candlesticks")
+            for t in T:
+                rows = []
+                for x, k in info.items():
+                    q = last_quote(C.get(x), int(t.timestamp())-3600)
+                    if q and S.usable(*q): rows.append([*k, round(q[0],4), round(q[1],4)])
+                V.setdefault(gid, {})[iso(t)] = rows
+        if asked or not os.path.exists(path):
+            with gzip.open(path, "wt") as f: json.dump(V, f, separators=(",", ":"))
+        print(f"week {week}: {asked} markets, {time.time()-began:.0f}s, usable quotes by kickoff", {t: sum(len(v.get(t, [])) for v in V.values()) for t in sorted({t for v in V.values() for t in v})}, flush=True)
+        if os.environ.get("CI"): commit(f"Kalshi views: week {week}")
+
 def commit(msg):
     for c in ("git add data/history", f'git diff --cached --quiet || git commit -qm "{msg}"', "git pull -q --rebase", "git push -q"): subprocess.run(c, shell=True, check=False)
 
-if __name__ == "__main__": main()
+if __name__ == "__main__": views() if "--views" in sys.argv else main()

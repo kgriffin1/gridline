@@ -1,7 +1,7 @@
 name: Backfill Kalshi history
 on:
   workflow_dispatch:
-    inputs: { probe: { description: "Only test two games", type: boolean, default: false } }
+    inputs: { probe: { description: "Only test two games", type: boolean, default: false }, views: { description: "Prices of later games at each earlier kickoff, for the League tab", type: boolean, default: false } }
 permissions: { contents: write }
 concurrency: { group: backfill, cancel-in-progress: false }
 jobs:
@@ -16,4 +16,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python pipeline/backfill_kalshi.py 2026 ${{ inputs.probe && '--probe' || '' }}
+          python pipeline/backfill_kalshi.py 2026 ${{ inputs.probe && '--probe' || '' }} ${{ inputs.views && '--views' || '' }}
