@@ -152,7 +152,6 @@ function table(job, r, seatd, meta, showCur, B) {
 }
 function dens(a, xs) { const s = Array.from(a).sort((x, y) => x - y), Q = i => s[Math.min(s.length - 1, Math.floor(i * s.length))], bw = (Q(.84) - Q(.16)) * .13 + .3, pts = []; for (let i = 0; i < 300; i++) pts.push(Q((i + .5) / 300)); return xs.map(x => { let t = 0; for (const p of pts) { const z = (x - p) / bw; t += Math.exp(-z * z / 2); } return t; }); }
 let LV = 'best', lastRes = null, stale = false;
-$('slb').onclick = e => { const k = e.target.closest('[data-app]'); if (k) { mem.set('slk', k.dataset.app); $('slb').innerHTML = sleeperBox(); } };
 $('res').onclick = e => { const b = e.target.closest('[data-pl]'); if (!b || !lastRes) return; const j = lastRes[0], p = j.players[+b.dataset.pl]; open_(p.id, { rec: j.rec, ptd: j.ptd, adj: j.adj, id: p.id, live: !!p.live, score: p.live ? p.live.pts : p.started && !p.pending ? p.fixed : null }); };
 function draw_(job, r, meta) {
   lastRes = [job, r, meta]; stale = $('p-matchup').hidden; const showCur = LV === 'cur' && meta.starters !== false;
@@ -203,13 +202,12 @@ function league(me) {
 }
 
 /* ---------- Sleeper link ---------- */
-/* sleeper.com/leagues/{league}/... always lands on the app's Matchup tab, whatever follows (tested on Android, December 2026).
-   sleeper.com/roster/{league}/{team} is Sleeper's page for one team, so it is tried first; the league link is one tap away if it misses. */
-const DROID = /android/i.test(navigator.userAgent), webTeam = id => `https://sleeper.com/leagues/${id}/team`, intent = (path, scheme, web) => `intent://${path}#Intent;scheme=${scheme};package=com.sleeperbot;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+/* Tested on Android, December 2026: sleeper.com links (league or roster pages) only wake the app on its last screen. The sleeper: link below is the
+   only one that landed in the league, on its Matchup tab. Sleeper documents no app links, so there is none for the team tab. */
+const DROID = /android/i.test(navigator.userAgent);
 function sleeperBox() {
-  const id = mem.get('league', ''), r = mem.get('team', {})[id]; if (!/^\d{12,}$/.test(id)) return ''; const btn = (h, t, x = '') => `<p style="margin:12px 0 0"><a class="open" href="${esc(h)}"${x}>${t}</a></p>`;
-  if (!DROID) return btn(webTeam(id), 'Open my team in Sleeper', ' target="_blank" rel="noopener"');
-  const lg = r == null || mem.get('slk', 'team') === 'league'; return btn(lg ? intent(`leagues/${id}/team`, 'sleeper', webTeam(id)) : intent(`sleeper.com/roster/${id}/${r}`, 'https', `https://sleeper.com/roster/${id}/${r}`), lg ? 'Open my league in Sleeper' : 'Open my team in Sleeper') + (r == null ? '' : `<p class="dim sm" style="margin:0"><button type="button" class="lkb" style="padding-left:0" data-app="${lg ? 'team' : 'league'}">${lg ? 'Try the team link again' : 'Wrong page? Use the league link instead'}</button></p>`);
+  const id = mem.get('league', ''); if (!/^\d{12,}$/.test(id)) return ''; const web = `https://sleeper.com/leagues/${id}/team`;
+  return `<p style="margin:12px 0 0"><a class="open" href="${esc(DROID ? `intent://leagues/${id}/team#Intent;scheme=sleeper;package=com.sleeperbot;S.browser_fallback_url=${encodeURIComponent(web)};end` : web)}"${DROID ? '' : ' target="_blank" rel="noopener"'}>Open Sleeper</a></p>`;
 }
 
 /* ---------- league ---------- */
