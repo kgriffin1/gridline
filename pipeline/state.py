@@ -8,12 +8,21 @@ def read(p):
     try: return json.load(open(p))
     except Exception: return {}
 
+def kept(f): return f"{DIR}/"+f.replace("/", "__")            # full path in the name: two of these files are both called 2026-16.json
+
+def safe(m, now):
+    """Never swap in a file that has lost a forecast already locked at kickoff."""
+    f = files(m["season"], m["week"])[0]; ids = lambda d: {p["id"] for p in d.get("players", []) if p["ko"] <= now}
+    ok = bool(read(kept(f)).get("players")) and ids(read(f)) <= ids(read(kept(f)))
+    if not ok: print("Saved state is missing locked forecasts: using the last commit instead.")
+    return ok
+
 def load(season, week, sched, now):
     """Brings back anything newer than the last commit. -> True when this run should be committed."""
     last = read("site/data/status.json").get("at") or ""; m = read(f"{DIR}/meta.json")
-    if m.get("at", "") > last:
+    if m.get("at", "") > last and safe(m, now):
         for f in files(m["season"], m["week"]):
-            if os.path.exists(f"{DIR}/{os.path.basename(f)}"): os.makedirs(os.path.dirname(f), exist_ok=True); shutil.copy(f"{DIR}/{os.path.basename(f)}", f)
+            if os.path.exists(kept(f)): os.makedirs(os.path.dirname(f), exist_ok=True); shutil.copy(kept(f), f)
         if (m["season"], m["week"]) != (season, week): return True
     if not last or not os.path.exists(files(season, week)[0]): return True
     p = lambda t: dt.datetime.strptime(t, "%Y-%m-%dT%H:%MZ")
@@ -22,5 +31,5 @@ def load(season, week, sched, now):
 def save(season, week, now):
     os.makedirs(DIR, exist_ok=True)
     for f in files(season, week):
-        if os.path.exists(f): shutil.copy(f, f"{DIR}/{os.path.basename(f)}")
+        if os.path.exists(f): shutil.copy(f, kept(f))
     json.dump(dict(season=season, week=week, at=now), open(f"{DIR}/meta.json", "w"))
