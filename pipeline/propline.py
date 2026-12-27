@@ -70,9 +70,12 @@ def quotes(raw, names):
                 g = max(g[min(two, key=lambda n: abs(two[n]-.5))], 1)
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
-                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append(p)
+                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append((n in two, p))
     rows = []
     for (aw, hm, pl, st, n), v in acc.items():
-        v.sort(); k = len(v); p = (v[(k-1)//2]+v[k//2])/2
+        both = sorted(p for t, p in v if t); k = len(both)
+        if k: p = (both[(k-1)//2]+both[k//2])/2
+        elif len(v) > 1: k = len(v); p = min(p for _, p in v)      # one-sided long shots carry a big hidden cut, so the lowest price is the closest to fair
+        else: continue                                            # and a single book's is not used at all
         rows.append(dict(away=aw, home=hm, player=pl, stat=st, n=n, p=p, w=8.*min(k, 6), bid=None, ask=None, book="Sportsbooks", books=k))
     return rows

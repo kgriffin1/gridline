@@ -86,8 +86,10 @@ def from_props(quotes, roster, sched, model, now, form=None, pub=None):
             if any("books" in x for x in L): books[st] = max(x.get("books", 0) for x in L)
         b = base(sched, r, nm, pos, tm); pb = dict((pub or {}).get(b["id"]) or {})
         given, est = impute(pos, D, model, (form or {}).get((key(nm), pos)), pb)
+        fr = (form or {}).get((key(nm), pos), {})
+        if "fum" not in D and "fum" in fr: D.update({"fum": fit("fum", [(1, 1-np.exp(-fr["fum"]), 1)])} if pos == "QB" else {"fum_rate": fr["fum"]})
         X, means = simulate(pos, D, model)
-        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, pub=given, books=books, stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
+        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, pub=given, books=books, car=round(fr.get("fum_n", 0)), stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
         out.append(b)
     return out

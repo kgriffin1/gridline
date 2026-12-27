@@ -94,7 +94,7 @@ def simulate(pos, dists, model, n=20000, seed=7):
         T = X["ints"]+2*X["fum"]
         out = {"p4": x4-T, "p6": x4+2*g("pass_tds")-T}
     else:
-        us = model["usage"]; X["fum"] = dists["fum"].ppf(rng.random(n)) if "fum" in dists else rng.poisson(us["fum_per_touch"][pos]*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
+        us = model["usage"]; X["fum"] = dists["fum"].ppf(rng.random(n)) if "fum" in dists else rng.poisson(dists.get("fum_rate", us["fum_per_touch"][pos])*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
     return out, {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
 
