@@ -49,7 +49,9 @@ def main():
         ecr["pos"] = ecr.page_pos; ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
     if not q and ecr is None: sys.exit("No odds and no rankings: keeping the last projections.")
     box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
-    pr = from_props(q, R, sched, model, now, form); ga = from_ecr(ecr, R, sched, model, now) if ecr is not None else []
+    pub = attempt("published_stats", lambda: usage.published(S.csv(S.PUBLISHED), season, week), log, {}); log["published_players"] = len(pub)
+    pub = usage.keep_published(f"data/published/{season}-{week:02d}.json", pub, sched, now)
+    pr = from_props(q, R, sched, model, now, form, pub); ga = from_ecr(ecr, R, sched, model, now) if ecr is not None else []
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=ga, fp=fp_ranks(ecr, R, sched) if ecr is not None else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
