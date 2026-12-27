@@ -1,8 +1,8 @@
 'use strict'; {
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('gl.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gl.' + k, JSON.stringify(v)); } catch { } } };
-const S = Object.assign({ pos: 'FLEX', rec: 'half', ptd: '4', up: true, sort: 'avg', dir: -1, tn: '36' }, mem.get('set', {}), mem.get('avg1', 0) ? {} : { sort: 'avg', dir: -1 }), save = () => mem.set('set', { pos: S.pos, rec: S.rec, ptd: S.ptd, up: S.up, sort: S.sort, dir: S.dir, tn: S.tn });
-mem.set('avg1', 1);
+const S = Object.assign({ pos: 'FLEX', rec: 'half', ptd: '4', up: true, sort: 'avg', dir: -1, tn: '36' }, mem.get('set', {}), mem.get('avg2', 0) ? {} : { sort: 'avg', dir: -1 }), save = () => mem.set('set', { pos: S.pos, rec: S.rec, ptd: S.ptd, up: S.up, sort: S.sort, dir: S.dir, tn: S.tn });
+if (!mem.get('avg2', 0)) { save(); mem.set('avg2', 1); } // average became the default sort: overwrite the old saved choice once, for good
 let D = null, M = null, A = null, W = null, K = null, NAMES = {}, shown = 90, cmp = [], view = 'pdf', P = new Map();
 const POS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'], STAT = { pass_yds: 'Passing yards', pass_tds: 'Passing TDs', rush_yds: 'Rushing yards', rec_yds: 'Receiving yards', rec: 'Receptions', tds: 'Touchdowns', ints: 'Interceptions', fum: 'Fumbles lost' }, statN = (p, k) => k === 'tds' && p.pos === 'QB' ? 'Rushing TDs' : STAT[k], ORDER = { QB: ['pass_yds', 'pass_tds', 'ints', 'rush_yds', 'tds', 'fum'], RB: ['rush_yds', 'rec', 'rec_yds', 'tds', 'fum'], WR: ['rec', 'rec_yds', 'rush_yds', 'tds', 'fum'], TE: ['rec', 'rec_yds', 'rush_yds', 'tds', 'fum'] }, MK = { receptions: 'receptions', receiving_yards: 'receiving yards', rushing_yards: 'rushing yards', touchdowns: 'touchdowns', passing_yards: 'passing yards', passing_tds: 'passing TDs' };
 let XS = null; // league scoring while a player is open from the Matchup tab
