@@ -20,6 +20,8 @@ def monotone(anchors):
 class Yards:
     def __init__(self, anchors, stat, zero=.02):
         s = monotone(anchors); self.k = TAIL[stat]
+        if len(s) > 1 and s[0][1]-s[-1][1] < .12:        # several books around one line say where the middle is, nothing about the spread
+            w = np.array([a[2] for a in sorted(anchors)], float); s = [(float(np.average([a[0] for a in s], weights=w)), float(np.average([a[1] for a in s], weights=w)))]
         x = np.array([n-.5 for n, _ in s], float); S = np.array([p for _, p in s])
         S = np.minimum(S, 1-1e-4); keep = np.r_[True, np.diff(S) < -1e-6]; x, S = x[keep], S[keep]
         if len(x) == 1:                                  # main line only: shape borrowed, flagged low confidence
@@ -27,7 +29,7 @@ class Yards:
             r = max(-np.log(S[0]/(1-zero)), 1e-3)**(1/c)/x[0]; x = np.array([.25,.5,.75,1,1.4,1.8,2.3])*x[0]; S = (1-zero)*np.exp(-(r*x)**c)
             keep = S > .004; x, S = x[keep], S[keep]
         H = -np.log(S); m = min(4, len(x))
-        self.rate = max(np.polyfit(x[-m:], H[-m:], 1)[0], 1e-4)
+        self.rate = max(np.polyfit(x[-m:], H[-m:], 1)[0], .5*H[-1]/x[-1], 1e-4)      # the tail can flatten, but not endlessly
         self.x = np.r_[0, x]; self.S = np.r_[max(1-zero, S[0]), S]
     def ppf(self, u):
         s = 1-np.asarray(u); y = np.interp(-np.log(np.maximum(s, 1e-12)), -np.log(self.S), self.x)
@@ -88,10 +90,11 @@ def simulate(pos, dists, model, n=20000, seed=7):
         x4 = base+4*g("pass_tds"); q = np.minimum((x4.argsort().argsort()*5)//n, 4)
         X["ints"], X["fum"] = (pick(q, model["qb"][t], rng) for t in ("int_by_quintile", "fum_by_quintile"))
         if "ints" in dists: X["ints"] = dists["ints"].ppf(((X["ints"]+rng.random(n)).argsort().argsort()+.5)/n)      # market odds, same tie to the rest of his day
+        if "fum" in dists: X["fum"] = dists["fum"].ppf(((X["fum"]+rng.random(n)).argsort().argsort()+.5)/n)
         T = X["ints"]+2*X["fum"]
         out = {"p4": x4-T, "p6": x4+2*g("pass_tds")-T}
     else:
-        us = model["usage"]; X["fum"] = rng.poisson(us["fum_per_touch"][pos]*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
+        us = model["usage"]; X["fum"] = dists["fum"].ppf(rng.random(n)) if "fum" in dists else rng.poisson(us["fum_per_touch"][pos]*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
     return out, {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
 

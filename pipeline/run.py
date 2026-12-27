@@ -47,7 +47,7 @@ def main():
     pk = (os.environ.get("PROPLINE_KEY") or "").strip()
     if pk:                                                # sportsbook props, blended with Kalshi for games still to be played
         nm = {v: t for t, v in FULL.items()}; inv = {t: v for v, t in nm.items()}; games = {(inv[s["opp"]], inv[t]) for t, s in sched.items() if s["home"] and s["ko"] > now}
-        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); log["propline_quotes"] = len(books); log["propline_players"] = len({x["player"] for x in books}); q += books
+        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
     ecr = attempt("rankings", lambda: S.csv(S.ECR), log)
     if ecr is not None:
         ecr["pos"] = ecr.page_pos; ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)

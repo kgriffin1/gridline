@@ -4,12 +4,19 @@ The key travels in a header, never in a web address, so it can't end up in an er
 import json, re, time, urllib.request, urllib.error
 
 BASE = "https://api.prop-line.com/v1/sports/football_nfl"
-STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec"}
+STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_fumbles_lost":"fum","player_anytime_td":"tds","player_2plus_td":"tds"}
+YESNO = {"player_fumbles_lost":1,"player_anytime_td":1,"player_2plus_td":2}      # quoted as yes/no, with no number
 INTS = re.compile(r"^player_(pass(ing)?_)?(ints?|interceptions?)(_thrown)?$")
 # read directly already, or fixed-payout pick'em games whose "prices" are not odds
 SKIP = {"kalshi","polymarket","polymarket_us","prizepicks","underdog","sleeper","dabble","parlayplay","pick6","draftkings_pick6","betr","courtside","rebet","fliff","sportzino","onyx"}
 
 def implied(o): return 100/(o+100) if o > 0 else -o/(100-o)
+
+def fair(o, u):
+    """The exponent that makes both sides add up to 1: takes the book's cut out, more of it from the long shot."""
+    lo, hi = .5, 3.
+    for _ in range(40): m = (lo+hi)/2; lo, hi = (m, hi) if o**m+u**m > 1 else (lo, m)
+    return lo
 
 def call(path, key, log):
     for i in range(3):
@@ -30,7 +37,7 @@ def fetch(key, games, log):
         have = {m.get("key") for m in call(f"/events/{e['id']}/markets", key, log)}; seen |= have
         want = [m for m in have if m in STAT or INTS.match(m or "")]
         if want: out.append(call(f"/events/{e['id']}/odds?markets={','.join(sorted(want))}", key, log))
-    log["propline_markets"] = sorted(m for m in seen if m and m.startswith("player_")); return out
+    log["propline_games"] = len(out); return out
 
 def quotes(raw, names):
     """Two-sided prices give each book's fair chance; its one-sided alternate lines are scaled to agree with them. A book with no two-sided line for a stat is ignored.
@@ -47,15 +54,15 @@ def quotes(raw, names):
                 if not st or m.get("period") or m.get("suspended_at") or m.get("team"): continue                       # full game, open lines only
                 for o in m.get("outcomes", []):
                     pt, pr, nm = o.get("point"), o.get("price"), str(o.get("name", "")).lower(); side = "o" if nm in ("over","yes") else "u" if nm in ("under","no") else None
+                    if m["key"] in YESNO: pt = YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
                     if pt is None or not pr or abs(pr) < 100 or side is None: continue
                     if o.get("last_seen_at") and m.get("last_update") and o["last_seen_at"][:16] < m["last_update"][:16]: continue   # pulled by the book
                     n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1               # "50+" is 50 or more; over 49.5 is too
                     L.setdefault((o.get("description") or m.get("description"), st), {}).setdefault(n, {})[side] = implied(pr)
             for (pl, st), d in L.items():
-                two = {n: v["o"]/(v["o"]+v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}
+                g = {n: fair(v["o"], v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}; two = {n: d[n]["o"]**k for n, k in g.items()}
                 if not two or not pl: continue
-                from math import log as ln
-                n0 = min(two, key=lambda n: abs(two[n]-.5)); g = max(ln(two[n0])/ln(d[n0]["o"]), 1)
+                g = max(g[min(two, key=lambda n: abs(two[n]-.5))], 1)
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
                     if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append(p)

@@ -7,7 +7,7 @@ import sources as S
 import usage
 from project import Roster, schedule, from_props, SL_TEAM
 
-VERSION = 3                                               # raise it to rebuild every past week with the current method
+VERSION = 4                                               # raise it to rebuild every past week with the current method
 
 def rebuild(season, week, G, W, model, box=None):
     path, hist = f"data/projections/{season}-{week:02d}.json", f"data/history/{season}/w{week:02d}.json"
