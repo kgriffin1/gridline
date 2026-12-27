@@ -19,8 +19,8 @@ def accuracy(files, A, out):
     rows = []; cur = {}
     for f in sorted(files):
         d = json.load(open(f)); s, w = d["season"], d["week"]
-        K = [p for p in d["players"] if "Kalshi" in p.get("book","")]; F = [p for p in d["players"] if p["src"]=="props" and "Kalshi" not in p["book"]]; live = {p["id"] for p in F}
-        for src, L in ((2, K), (0, F+[p for p in d.get("fanduel", []) if p["id"] not in live]), (1, d.get("gamma_all") or [p for p in d["players"] if p["src"]=="gamma"])):
+        B = [p for p in d["players"] if "Sportsbooks" in p.get("book","")]; K = [p for p in d["players"] if "Kalshi" in p.get("book","") and "Sportsbooks" not in p["book"]]; F = [p for p in d["players"] if p["src"]=="props" and "Kalshi" not in p["book"] and "Sportsbooks" not in p["book"]]; live = {p["id"] for p in F}
+        for src, L in ((3, B), (2, K), (0, F+[p for p in d.get("fanduel", []) if p["id"] not in live]), (1, d.get("gamma_all") or [p for p in d["players"] if p["src"]=="gamma"])):
             used = {p["id"] for p in d["players"] if p["src"]=="gamma"}
             for p in L:
                 a = idx.get((s, w, "dst"+p["team"] if p["pos"]=="DST" else key(p["name"]), p["pos"]))
@@ -28,7 +28,7 @@ def accuracy(files, A, out):
                 g = {}
                 for k, q in p["q"].items():
                     y = float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2)]
-                rows.append([s, w, p["name"], p["pos"], src, 1 if src==2 or (src==0 and p["id"] in live) or (src==1 and p["id"] in used) else 0, p.get("yahoo"), g])
+                rows.append([s, w, p["name"], p["pos"], src, 1 if src>1 or (src==0 and p["id"] in live) or (src==1 and p["id"] in used) else 0, p.get("yahoo"), g])
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
 
 def current(path, model, out, G, A=None):
@@ -42,3 +42,31 @@ def current(path, model, out, G, A=None):
     d["games"] = [dict(a=x.away_team, h=x.home_team, sp=None if pd.isna(x.spread_line) else x.spread_line, tot=None if pd.isna(x.total_line) else x.total_line) for x in G[(G.season==d["season"])&(G.week==d["week"])].itertuples()]
     d["levels"] = [round(float(x),3) for x in LEVELS]; json.dump(d, open(out,"w"), separators=(",",":"))
     json.dump(dict(slots=model["slots"], cross=[[round(v,3) for v in r] for r in model["cross"]], games=model["cross_games"], within=model["within"]), open(os.path.join(os.path.dirname(out),"model.json"),"w"), separators=(",",":"))
+
+def spread(q):
+    """Standard deviation of a forecast stored as 101 quantiles x10."""
+    y = np.interp((np.arange(400)+.5)/400, LEVELS, np.array(q, float)/10); return float(y.std())
+
+def weeks(files, A, snaps, G, out):
+    """Every finished week's locked forecasts in short form, for the League tab: who the best lineup was, going by what was known at kickoff.
+    pl: id -> [name, pos]; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost]"""
+    pl, wk, season, rec, D = {}, {}, None, {}, [json.load(open(f)) for f in sorted(files)]
+    for d in D:
+        for p in d["players"]:
+            if (p.get("stats") or {}).get("rec") is not None: rec.setdefault(p["id"], []).append(p["stats"]["rec"])
+    for d in D:
+        s, w = d["season"], d["week"]; g = G[(G.season==s)&(G.week==w)&(G.game_type=="REG")]; season = s
+        a = A[(A.season==s)&(A.week==w)]
+        if g.empty or g.home_score.isna().any() or not {p["team"] for p in d["players"]} <= set(a.team): continue      # not over yet, or box scores still missing
+        box = {(r.key, r.position) for r in a.itertuples()}; on = set()
+        if snaps is not None: x = snaps[(snaps.week==w)&(snaps.offense_snaps>0)]; on = {key(n) for n in x.player}
+        T = wk[w] = {}
+        for p in d["players"]:
+            k = "dst"+p["team"] if p["pos"]=="DST" else key(p["name"]); st = p.get("stats") or {}
+            F = {"QB":["p4","p6"],"K":["all"],"DST":["all"]}.get(p["pos"], ["std","half","ppr"]); c = st.get("rec")
+            if c is None: c = np.mean(rec.get(p["id"]) or [2.5])                      # a few archived forecasts exist in half PPR only: add or take away his usual catches
+            m = [p["m"].get(x, p["m"].get("half", 0)+{"std":-.5,"ppr":.5}.get(x, 0)*c) for x in F]
+            pl[p["id"]] = [p["name"], p["pos"]]
+            T[p["id"]] = [p["team"], p["opp"], p.get("slot") or 1, int(p["pos"]=="DST" or k in on or (k, p["pos"]) in box), [round(float(v),2) for v in m], [round(spread(p["q"].get(x) or p["q"]["half"]),2) for x in F],
+                          None if st.get("ints") is None else round(st["ints"],2), None if st.get("fum") is None else round(st["fum"],3)]
+    json.dump(dict(season=season, pl=pl, wk=wk), open(out,"w"), separators=(",",":")); return wk

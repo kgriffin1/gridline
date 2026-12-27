@@ -105,7 +105,7 @@
     const full = [...locked, ...best.ids], res = { best: { ids: best.ids, p: wp(full) }, current: { ids: current, p: wp(current) }, tried: best.tried, empty: best.empty };
     if (res.current.p >= res.best.p && current.length >= full.length) res.best = { ids: current.filter(i => !locked.includes(i)), p: res.current.p, same: true };
     explain.C = C; const bench = () => cand.filter(i => !res.best.ids.includes(i)), look = () => explain(F, N, players, [...locked, ...res.best.ids], res.best.ids, bench(), slots, TF, opponents.length === 1 ? opponents[0] : []);
-    // On fresh draws, a lower-median pick must beat the higher-median alternative by more than noise, or the higher median starts
+    // On fresh draws, a lower-average pick must beat the higher-average alternative by more than noise, or the higher average starts
     for (let k = 0; k < 12; k++) { const w = look().filter(x => x.gain < .002).sort((x, y) => x.gain - y.gain)[0]; if (!w) break; res.best.ids = res.best.ids.map(i => i === w.id ? w.over : i); res.best.p = wp([...locked, ...res.best.ids]); res.best.same = res.best.ids.every(i => current.includes(i)) && locked.length + res.best.ids.length === current.length; }
     const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF; res.why = look();
     res.waivers = [];
@@ -125,14 +125,14 @@
     });
     res.waivers.sort((a, b) => b.gain - a.gain); return res;
   }
-  /* Why is a starter with a lower median than an eligible bench player still the pick? Split the change in
+  /* Why is a starter with a lower average than an eligible bench player still the pick? Split the change in
      z = mean(margin) / sd(margin) into average, own spread, ties to my lineup, and ties to the opponent. */
   function explain(F, N, players, base, open, bench, slots, T, opp) {
     const legal = new Set(mixes(slots).map(String)), sig = ids => String(POS.map(p => ids.filter(i => players[i].pos === p).length)), mean = x => { let t = 0; for (let s = 0; s < N; s++) t += x[s]; return t / N; };
     const cov = (x, y) => { const a = mean(x), b = mean(y); let t = 0; for (let s = 0; s < N; s++) t += (x[s] - a) * (y[s] - b); return t / N; }, tot = sum(F, base, N), out = [], C = explain.C;
     const top = (i, ids, sign) => { let b = null; for (const j of ids) if (j !== i && players[j].fixed == null && players[i].team && (players[j].team === players[i].team || players[j].team === players[i].opp)) { const r = rho(players[i], players[j], C); if (r * sign > .06 && (!b || r * sign > b.r * sign)) b = { id: j, r }; } return b; };
     for (const a of open) {
-      const L = bench.filter(b => players[b].med > players[a].med + .05 && legal.has(sig(open.map(i => i === a ? b : i)))); if (!L.length) continue; const b = L.reduce((x, y) => players[y].med > players[x].med ? y : x), A = F[a], B = F[b], R = new Float32Array(N); for (let s = 0; s < N; s++) R[s] = tot[s] - A[s];
+      const L = bench.filter(b => players[b].mean > players[a].mean + .05 && legal.has(sig(open.map(i => i === a ? b : i)))); if (!L.length) continue; const b = L.reduce((x, y) => players[y].mean > players[x].mean ? y : x), A = F[a], B = F[b], R = new Float32Array(N); for (let s = 0; s < N; s++) R[s] = tot[s] - A[s];
       const alt = new Float32Array(N), ma = new Float32Array(N), mb = new Float32Array(N); for (let s = 0; s < N; s++) { alt[s] = R[s] + B[s]; ma[s] = tot[s] - T[s]; mb[s] = alt[s] - T[s]; }
       const m = (mean(ma) + mean(mb)) / 2, v = (cov(ma, ma) + cov(mb, mb)) / 2, sd = Math.sqrt(v), z = m / sd, phi = .39894 * Math.exp(-z * z / 2), k = -phi * m / (2 * sd * v);
       out.push({ id: a, over: b, gain: winp(tot, T) - winp(alt, T), dog: m < 0, avg: phi * (mean(A) - mean(B)) / sd, own: k * (cov(A, A) - cov(B, B)), mine: k * 2 * (cov(A, R) - cov(B, R)), opp: -k * 2 * (cov(A, T) - cov(B, T)),
@@ -147,6 +147,13 @@
     (function go(k) { if (k === o.length) return L.every(i => at.includes(i)); for (const i of L) if (!at.includes(i) && (FLEX[slots[o[k]]] || []).includes(players[i].pos)) { at[o[k]] = i; if (go(k + 1)) return true; at[o[k]] = -1; } return L.length < slots.length && go(k + 1); })(0);
     return at;
   }
-  const api = { simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
+  /* Highest-scoring legal lineup when every player is worth a fixed number. For a given split of the flex spots the top players
+     at each position are always best, so checking every split is exact. val(i) is player i's points; returns the chosen ids. */
+  function top(ids, slots, posOf, val) {
+    const by = POS.map(p => ids.filter(i => posOf(i) === p).sort((a, b) => val(b) - val(a))); let best = null, bt = -Infinity;
+    for (const c of mixes(slots)) { let t = 0, L = []; c.forEach((k, i) => { for (const id of by[i].slice(0, k)) { t += val(id); L.push(id); } }); if (t > bt) { bt = t; best = L; } }
+    return best || [];
+  }
+  const api = { top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

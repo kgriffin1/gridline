@@ -25,3 +25,10 @@ console.log('ok');
   const run = (oppPts, extra = []) => { const o = [mk('Opp', 'RB', 'EEE', 'FFF', 1, oppPts, 14), ...extra], pl = [...base, ...o]; return E.solve({ players: pl, C, slots: ['QB', 'WR'], locked: [], cand: [0, 1, 2], current: [0, 2], opponents: [o.map((_, i) => 3 + i)], fa: [], N: 40000 }); };
   const dog = run(50); assert(dog.best.ids.includes(1) && dog.why.length === 1 && dog.why[0].dog && dog.why[0].mine > .003 && dog.why[0].mine > Math.abs(dog.why[0].opp) && dog.why[0].withMine.id === 0, JSON.stringify(dog.why));
   const fav = run(18); assert(fav.best.ids.includes(2) && !fav.why.length, 'favorite avoids the stack'); console.log('why ok, stack worth', (100 * dog.why[0].gain).toFixed(1)); }
+
+// 5. best projected lineup (League tab) equals brute force, and the starter keeps his spot in a tie
+{ const r = (() => { let a = 9; return () => (a = a * 16807 % 2147483647) / 2147483647; })(), slots = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX'];
+  for (let k = 0; k < 25; k++) { const L = ['QB', 'QB', 'QB', 'RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'WR', 'TE', 'TE'].map(pos => ({ pos, v: r() * 20 })), ids = L.map((_, i) => i); let b = -1;
+    for (let m = 0; m < 1 << 13; m++) { const S = ids.filter(i => m >> i & 1); if (S.length !== 8) continue; const c = p => S.filter(i => L[i].pos === p).length; if (c('QB') >= 1 && c('QB') <= 2 && c('RB') >= 2 && c('WR') >= 2 && c('TE') >= 1) b = Math.max(b, S.reduce((a, i) => a + L[i].v, 0)); }
+    const t = E.top(ids, slots, i => L[i].pos, i => L[i].v); assert(t.length === 8 && Math.abs(t.reduce((a, i) => a + L[i].v, 0) - b) < 1e-9); }
+  assert.deepStrictEqual(E.top([0, 1], ['QB'], () => 'QB', i => i === 1 ? 5 + 1e-6 : 5), [1]); assert.deepStrictEqual(E.top([0], ['QB', 'TE'], () => 'QB', () => 5), [0]); console.log('best projected lineup ok'); }
