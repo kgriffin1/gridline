@@ -29,7 +29,7 @@ class Yards:
             r = max(-np.log(S[0]/(1-zero)), 1e-3)**(1/c)/x[0]; x = np.array([.25,.5,.75,1,1.4,1.8,2.3])*x[0]; S = (1-zero)*np.exp(-(r*x)**c)
             keep = S > .004; x, S = x[keep], S[keep]
         H = -np.log(S); m = min(4, len(x))
-        self.rate = max(np.polyfit(x[-m:], H[-m:], 1)[0], .5*H[-1]/x[-1], 1e-4)      # the tail can flatten, but not endlessly
+        self.rate = max(np.polyfit(x[-m:], H[-m:], 1)[0], (1.3 if S[-1] > .25 else .5)*H[-1]/x[-1], 1e-4)      # lines that stop near the middle get a typical tail; longer ladders set their own, within reason
         self.x = np.r_[0, x]; self.S = np.r_[max(1-zero, S[0]), S]
     def ppf(self, u):
         s = 1-np.asarray(u); y = np.interp(-np.log(np.maximum(s, 1e-12)), -np.log(self.S), self.x)

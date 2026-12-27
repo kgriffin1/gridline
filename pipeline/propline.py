@@ -49,10 +49,12 @@ def quotes(raw, names):
         aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
         if ev.get("live") or not aw or not hm: continue
         for bk in ev.get("bookmakers", []):
-            if bk.get("key") in SKIP: continue
+            dfs = bk.get("key") in SKIP
+            if dfs and bk["key"] != "underdog": continue
             L = {}
             for m in bk.get("markets", []):
                 st = STAT.get(m.get("key")) or ("ints" if INTS.match(m.get("key") or "") else None)
+                if dfs and st != "fum": continue                                                                      # Underdog is the only one with fumble lines
                 if not st or m.get("period") or m.get("suspended_at") or m.get("team"): continue                       # full game, open lines only
                 for o in m.get("outcomes", []):
                     pt, pr, nm = o.get("point"), o.get("price"), str(o.get("name", "")).lower(); side = "o" if nm in ("over","yes") else "u" if nm in ("under","no") else None
@@ -64,6 +66,7 @@ def quotes(raw, names):
             for (pl, st), d in L.items():
                 g = {n: fair(v["o"], v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}; two = {n: d[n]["o"]**k for n, k in g.items()}
                 if not two or not pl: continue
+                if st == "fum" and max(two.values()) > .35: continue                                                  # a flat pick'em payout, not a chance of fumbling
                 g = max(g[min(two, key=lambda n: abs(two[n]-.5))], 1)
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
