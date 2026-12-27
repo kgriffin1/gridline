@@ -39,7 +39,7 @@ def main():
     ko = pd.to_datetime(g.gameday+" "+g.gametime.fillna("13:00")).dt.tz_localize("America/New_York").dt.tz_convert("UTC")
     sel = in_season(g, ko, pd.Timestamp.now("UTC"))
     if not sel: print("Off season: nothing to do."); output("skip=1"); return
-    season, week = sel; sched = schedule(G, season, week); keep = state.load(season, week, sched, now)
+    season, week = sel; sched = schedule(G, season, week); keep = state.load(season, week, sched, now) or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"      # runs started by hand are always committed
     R = Roster(S.csv(f"{S.NFLVERSE}/rosters/roster_{season}.csv")); snap = f"data/snapshots/{season}/w{week:02d}/"; stamp = now.replace(":","")
     raw = attempt("kalshi", S.kalshi_raw, log)
     q = []
