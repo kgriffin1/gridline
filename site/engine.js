@@ -67,7 +67,7 @@
     return [...set.values()];
   }
   /* Exhaustive search over legal starter sets for the open slots. target[s] is the score to beat in simulation s. */
-  function search(D, N, players, cand, slots, start, target, must = -1, cap = 250000) {
+  function search(D, N, players, cand, slots, start, target, must = -1, cap = 250000, few = Math.min(N, 1500)) {
     const by = POS.map(p => cand.filter(i => players[i].pos === p).sort((a, b) => players[b].mean - players[a].mean));
     let use = slots.slice(), M = [];
     const fits = c => c.every((k, i) => k <= by[i].length) && (must < 0 || c[POS.indexOf(players[must].pos)] > 0);
@@ -75,20 +75,22 @@
     for (; ;) { M = mixes(use).filter(fits); if (M.length || !use.length) break; const drop = use.findIndex((s, i) => { const u = use.filter((_, j) => j !== i); return mixes(u).some(fits); }); use.splice(drop < 0 ? use.length - 1 : drop, 1); }
     const size = () => M.reduce((a, c) => a + c.reduce((x, k, i) => x * comb(by[i].length, k), 1), 0);
     while (size() > cap) { let w = 0; by.forEach((b, i) => { if (b.length > by[w].length) w = i; }); const L = by[w]; const k = L.length - 1; L.splice(L[k] === must ? k - 1 : k, 1); }
-    const n = use.length, buf = Array.from({ length: n + 1 }, () => new Float32Array(N)); buf[0].set(start);
+    const n = use.length, buf = Array.from({ length: n + 1 }, () => new Float32Array(few)); buf[0].set(start.subarray(0, few));
     let best = { p: -1, ids: [] }, tried = 0; const pick = [];
-    const leafs = (A, d) => { let w = 0; for (let s = 0; s < N; s++) { const v = A[s] + d[s]; w += v > target[s] ? 2 : v === target[s] ? 1 : 0; } return w / 2 / N; };
+    const leafs = (A, d) => { let w = 0; for (let s = 0; s < few; s++) { const v = A[s] + d[s]; w += v > target[s] ? 2 : v === target[s] ? 1 : 0; } return w; };
+    const KEEP = 400; let top = [], floor = -1; // finalists: the best 400 on the first 1,500 simulations
     for (const c of M) {
       const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push([i, j]); });
       (function go(d, from) {
         const [pi] = seq[d], L = by[pi], last = d === n - 1, same = d + 1 < n && seq[d + 1][0] === pi; let rem = 0; for (let e = d; e < n && seq[e][0] === pi; e++) rem++;
         for (let i = from; i <= L.length - rem; i++) {
           const id = L[i]; pick[d] = id;
-          if (last) { if (must < 0 || pick.includes(must)) { tried++; const p = leafs(buf[d], D[id]); if (p > best.p) best = { p, ids: pick.slice() }; } }
-          else { const a = buf[d], b = buf[d + 1], x = D[id]; for (let s = 0; s < N; s++) b[s] = a[s] + x[s]; go(d + 1, same ? i + 1 : 0); }
+          if (last) { if (must < 0 || pick.includes(must)) { tried++; const p = leafs(buf[d], D[id]); if (p > floor) { top.push([p, pick.slice()]); if (top.length > 4 * KEEP) { top.sort((a, b) => b[0] - a[0]); top.length = KEEP; floor = top[KEEP - 1][0]; } } } }
+          else { const a = buf[d], b = buf[d + 1], x = D[id]; for (let s = 0; s < few; s++) b[s] = a[s] + x[s]; go(d + 1, same ? i + 1 : 0); }
         }
       })(0, 0);
     }
+    top.sort((a, b) => b[0] - a[0]); for (const [, ids] of top.slice(0, KEEP)) { const t = start.slice(); for (const i of ids) { const d = D[i]; for (let s = 0; s < N; s++) t[s] += d[s]; } const p = winp(t, target); if (p > best.p) best = { p, ids }; }
     if (!n) best = { p: winp(start, target), ids: [] };
     best.tried = tried; best.empty = slots.length - n; return best;
   }
@@ -107,9 +109,18 @@
     for (let k = 0; k < 12; k++) { const w = look().filter(x => x.gain < .002).sort((x, y) => x.gain - y.gain)[0]; if (!w) break; res.best.ids = res.best.ids.map(i => i === w.id ? w.over : i); res.best.p = wp([...locked, ...res.best.ids]); res.best.same = res.best.ids.every(i => current.includes(i)) && locked.length + res.best.ids.length === current.length; }
     const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF; res.why = look();
     res.waivers = [];
+    // A new player joins the best lineup directly, or together with one more change from the bench
+    const legal = new Set(mixes(slots).map(String)), sig = ids => String(POS.map(p => ids.filter(i => players[i].pos === p).length)), start = res.best.ids, tb = sum(D, [...locked, ...start], N), hole = start.length < slots.length, spare = bench();
+    const add = f => {
+      let b = { p: -1, ids: [] }; const f_ = D[f], m = Math.min(N, 4000);
+      const test = (ids, o1, i2, o2) => { if (!legal.has(sig(ids))) return; let w = 0; const a = o1 >= 0 ? D[o1] : null, c = i2 >= 0 ? D[i2] : null, d = o2 >= 0 ? D[o2] : null; for (let s = 0; s < m; s++) { const v = tb[s] + f_[s] - (a ? a[s] : 0) + (c ? c[s] - d[s] : 0); w += v > T[s] ? 2 : v === T[s] ? 1 : 0; } if (w > b.p) b = { p: w, ids }; };
+      if (hole && seat([...start, f], slots, players).includes(f) && start.every(i => seat([...start, f], slots, players).includes(i))) return { p: 1, ids: [...start, f] };
+      for (const o of start) { const one = start.map(i => i === o ? f : i); test(one, o, -1, -1); for (const x of spare) for (const y of start) if (y !== o) test(one.map(i => i === y ? x : i), o, x, y); }
+      return b;
+    };
     fa.forEach((f, k) => {
       say('Checking free agents', (k + 1) / fa.length); if (!slots.some(s => (FLEX[s] || []).includes(players[f].pos))) return;
-      const b = search(D, N, players, [...cand, f], slots, S, T, f, 60000); if (b.p < 0) return;
+      const b = add(f); if (b.p < 0) return;
       const p = wp([...locked, ...b.ids]), ids = b.ids; res.waivers.push({ id: f, p, gain: p - res.best.p, out: res.best.ids.filter(i => !ids.includes(i)), ids });
     });
     res.waivers.sort((a, b) => b.gain - a.gain); return res;

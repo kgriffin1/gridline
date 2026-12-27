@@ -1,11 +1,7 @@
 name: Update projections
 on:
-  schedule:            # UTC; New York is 5 hours behind in winter, 4 in summer
-    - cron: "23 13 * * *"          # every morning
-    - cron: "41 15,16,19,20 * * 0"   # Sunday, before each kickoff window
-    - cron: "11 17,20,23 * * 4,5,6"  # Thursday to Saturday games
-    - cron: "11 23 * * 0,1"          # Sunday and Monday night
-    - cron: "11 0 * * 1,2,5,6,0"     # an hour before night games, after inactives
+  schedule:            # :41 lands after inactives come out and before each kickoff
+    - cron: "41 * * 1,9-12 *"      # every hour, September to January; run.py stops by itself outside the regular season
   workflow_dispatch:
   push: { branches: [main], paths: ["site/**", "pipeline/**", ".github/**"] }
 permissions: { contents: write, pages: write, id-token: write }
@@ -21,20 +17,29 @@ jobs:
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
       - run: python tests/test_pipeline.py && node tests/engine.test.js
+      - uses: actions/cache/restore@v4         # live files from the last run
+        with: { path: state, key: "state-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "state-" }
       - name: Save odds and rebuild
         id: run
         continue-on-error: true
         env: { ODDS_API_KEY: "${{ secrets.ODDS_API_KEY }}", PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
         run: python pipeline/run.py
+      - if: steps.run.outcome == 'success' && steps.run.outputs.skip != '1'
+        uses: actions/cache/save@v4
+        with: { path: state, key: "state-${{ github.run_id }}-${{ github.run_attempt }}" }
       - name: Keep the data
+        if: steps.run.outputs.keep == '1'
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data site/data
           git diff --cached --quiet || { git commit -m "Data $(date -u +%FT%RZ)"; git pull --rebase -q; git push; }
       - uses: actions/configure-pages@v5
+        if: ${{ !(github.event_name == 'schedule' && steps.run.outputs.skip == '1') }}
       - uses: actions/upload-pages-artifact@v3
+        if: ${{ !(github.event_name == 'schedule' && steps.run.outputs.skip == '1') }}
         with: { path: site }
       - uses: actions/deploy-pages@v4
+        if: ${{ !(github.event_name == 'schedule' && steps.run.outputs.skip == '1') }}
         id: d
       - if: steps.run.outcome == 'failure'
         run: echo "::error::The data step failed. The site still shows the last good projections."; exit 1

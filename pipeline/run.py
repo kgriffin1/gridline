@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, merge, utc, fp_ranks
-import export, usage, propline
+import export, usage, propline, state
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -13,6 +13,20 @@ FULL = {"ARI":"Arizona Cardinals","ATL":"Atlanta Falcons","BAL":"Baltimore Raven
 def attempt(name, f, log, default=None):
     try: r = f(); log[name] = "ok"; return r
     except Exception as e: traceback.print_exc(); log[name] = f"failed: {type(e).__name__} {e}"[:200]; return default
+
+def output(x):
+    f = os.environ.get("GITHUB_OUTPUT")
+    if f: open(f, "a").write(x+"\n")
+
+def in_season(g, ko, now):
+    """(season, week) from a week before the opener until two days after the last regular-season game, else None."""
+    nxt = g[ko > now-pd.Timedelta(hours=10)].assign(ko=ko)
+    if len(nxt) and nxt.ko.min() < now+pd.Timedelta(days=7): r = nxt.sort_values(["season","week"]).iloc[0]
+    else:
+        last = g[(ko <= now) & (ko > now-pd.Timedelta(hours=48))]
+        if last.empty: return None
+        r = last.sort_values(["season","week"]).iloc[-1]
+    return int(r.season), int(r.week)
 
 def coverage(quotes, sched):
     c = {}
@@ -23,14 +37,14 @@ def main():
     now, log = utc(), {}; model = json.load(open("data/model.json"))
     G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); g = G[G.game_type=="REG"].copy()
     ko = pd.to_datetime(g.gameday+" "+g.gametime.fillna("13:00")).dt.tz_localize("America/New_York").dt.tz_convert("UTC")
-    nxt = g[ko > pd.Timestamp.now("UTC")-pd.Timedelta(hours=10)]
-    if nxt.empty: print("Regular season is over."); return
-    season, week = (int(x) for x in nxt.sort_values(["season","week"]).iloc[0][["season","week"]]); sched = schedule(G, season, week)
+    sel = in_season(g, ko, pd.Timestamp.now("UTC"))
+    if not sel: print("Off season: nothing to do."); output("skip=1"); return
+    season, week = sel; sched = schedule(G, season, week); keep = state.load(season, week, sched, now)
     R = Roster(S.csv(f"{S.NFLVERSE}/rosters/roster_{season}.csv")); snap = f"data/snapshots/{season}/w{week:02d}/"; stamp = now.replace(":","")
     raw = attempt("kalshi", S.kalshi_raw, log)
     q = []
     if raw:
-        S.save(f"{snap}kalshi-{stamp}.json.gz", raw)
+        if keep: S.save(f"{snap}kalshi-{stamp}.json.gz", raw)
         q = [x for x in S.kalshi_quotes(raw) if sched.get(x["away"], {}).get("opp")==x["home"]]
         log["kalshi_quotes"] = len(q)
     cov = coverage(q, sched); k = os.environ.get("ODDS_API_KEY")
@@ -47,10 +61,11 @@ def main():
     pk = (os.environ.get("PROPLINE_KEY") or "").strip()
     if pk:                                                # sportsbook props, blended with Kalshi for games still to be played
         nm = {v: t for t, v in FULL.items()}; inv = {t: v for v, t in nm.items()}; games = {(inv[s["opp"]], inv[t]) for t, s in sched.items() if s["home"] and s["ko"] > now}
-        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); _probe(pk); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
+        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
     ecr = attempt("rankings", lambda: S.csv(S.ECR), log)
     if ecr is not None:
-        ecr["pos"] = ecr.page_pos; ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
+        ecr["pos"] = ecr.page_pos
+        if keep: ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
     if not q and ecr is None: sys.exit("No odds and no rankings: keeping the last projections.")
     box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
     pub = attempt("published_stats", lambda: usage.published(S.csv(S.PUBLISHED), season, week), log, {}); log["published_players"] = len(pub)
@@ -60,7 +75,7 @@ def main():
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=ga, fp=fp_ranks(ecr, R, sched) if ecr is not None else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
-    attempt("history", lambda: print("rebuilt", catch_up(season, week, G, model, box)), log)
+    rebuilt = attempt("history", lambda: catch_up(season, week, G, model, box), log); print("rebuilt", rebuilt); keep = keep or bool(rebuilt)
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
@@ -69,20 +84,8 @@ def main():
     export.current(path, model, "site/data/current.json", G); attempt("grading", grade, log);
     json.dump(dict(at=now, week=week, props=len(pr), rankings=len(ga), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)
     print(json.dumps(log, indent=1))
-    if raw and not log.get("kalshi_quotes"): sys.exit("Kalshi answered but no quotes were read: the format may have changed. The raw file is saved.")
-
-def _probe(pk):
-    import urllib.request, collections
-    B = collections.Counter(); K = collections.defaultdict(collections.Counter); f = propline.call
-    def rep(path):
-        old = propline.BASE; propline.BASE = "https://api.prop-line.com/v1"
-        try: return f(path, pk, {})
-        finally: propline.BASE = old
-    for p in ("/books/accuracy?days=120&sport=football_nfl",):
-        try:
-            r = rep(p); print("ACC", p, {k: r.get(k) for k in ("days","sport","total_props","method")})
-            for b in r.get("books", []): print("ACC", b.get("key"), b.get("props"), b.get("skill_bp"), b.get("skill_ci95_bp"), b.get("verdict"), b.get("margin_pct"))
-        except Exception as e: print("ACC failed", type(e).__name__, str(e)[:80])
+    state.save(season, week, now); output("keep=1" if keep else "keep=0")
+    if raw and not log.get("kalshi_quotes") and any(x["ko"] > now for x in sched.values()): sys.exit("Kalshi answered but no quotes were read: the format may have changed. The raw file is saved.")
 
 def _mk(p): os.makedirs(os.path.dirname(p), exist_ok=True); return p
 if __name__ == "__main__": main()

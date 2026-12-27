@@ -13,7 +13,7 @@ A `PROPLINE_KEY` repository secret is optional and blends sportsbook props from 
 
 ## What runs, and when
 
-`.github/workflows/update.yml` runs every morning and before each kickoff window. Each run:
+`.github/workflows/update.yml` runs every hour at :41 from a week before the season opener until the regular season ends. Between commits the live files are kept in GitHub's cache; they are committed once a day and after each kickoff. GitHub switches schedules off after 60 days without commits, so each September open Actions, Update projections, and press Enable workflow. Each run:
 
 | Step | Writes |
 |---|---|

@@ -7,7 +7,16 @@ BASE = "https://api.prop-line.com/v1/sports/football_nfl"
 STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_pass_interceptions":"ints","player_fumbles_lost":"fum","player_anytime_td":"tds","player_2plus_td":"tds"}
 YESNO = {"player_fumbles_lost":1,"player_anytime_td":1,"player_2plus_td":2}      # quoted as yes/no, with no number
 # read directly already, or fixed-payout pick'em games whose "prices" are not odds
-SKIP = {"kalshi","polymarket","polymarket_us","prizepicks","underdog","sleeper","dabble","parlayplay","pick6","draftkings_pick6","betr","courtside","rebet","fliff","sportzino","onyx"}
+SKIP = {"kalshi","polymarket","polymarket_us","prizepicks","underdog","sleeper","dabble","parlayplay","pick6","draftkings_pick6","betr","courtside","rebet","fliff","sportzino","onyx","smarkets"}
+# Weight = share of US regulated betting volume (state filings, March 2026). Nobody publishes volume per prop, so one share is used for every line.
+SHARE = {"draftkings":.358,"fanduel":.320,"betmgm":.098,"fanatics":.073,"caesars":.053}
+SMALL, THIN = .02, .01                                   # books with no published share; betting exchanges whose player props barely trade
+EXCHANGE = {"novig","prophetx"}
+SAME = {"ballybet":"betrivers","betparx":"betrivers","heritage":"jazzsports","lowvig":"betonlineag","dst_propbuilder":"betonlineag","bet99":"elabet","sevenbet":"elabet"}      # same odds under several names: counted once
+FULL_WEIGHT = 30.                                        # all the big books together, against 30-50 for a Kalshi market 1-2 cents wide
+
+def share(b): return SHARE.get(b, THIN if b in EXCHANGE else SMALL)
+
 
 def implied(o): return 100/(o+100) if o > 0 else -o/(100-o)
 
@@ -67,13 +76,19 @@ def quotes(raw, names):
                 g = max(g[min(two, key=lambda n: abs(two[n]-.5))], 1)
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
-                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append((n in two, p))
-    import collections; print("BOOKS", collections.Counter((bk.get("key"), STAT.get(m.get("key"))) for ev in raw for bk in ev.get("bookmakers", []) for m in bk.get("markets", []) if m.get("key") in ("player_receptions","player_rush_yds")).most_common(90))
+                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append((n in two, p, SAME.get(bk["key"], bk["key"])))
     rows = []
     for (aw, hm, pl, st, n), v in acc.items():
-        both = sorted(p for t, p in v if t); k = len(both)
-        if k: p = (both[(k-1)//2]+both[k//2])/2
-        elif len(v) > 1: k = len(v); p = min(p for _, p in v)      # one-sided long shots carry a big hidden cut, so the lowest price is the closest to fair
-        else: continue                                            # and a single book's is not used at all
-        rows.append(dict(away=aw, home=hm, player=pl, stat=st, n=n, p=p, w=8.*min(k, 6), bid=None, ask=None, book="Sportsbooks", books=k))
+        two = any(t for t, _, _ in v); g = {}
+        for t, p, b in v:
+            if t == two: g.setdefault(b, []).append(p)
+        g = {b: sum(x)/len(x) for b, x in g.items()}
+        if two:
+            if len(g) > 2:                                # drop a book that is far from the rest: usually a stale line
+                mid = sorted(g.values())[len(g)//2]; g = {b: p for b, p in g.items() if abs(p-mid) < .12}
+            tot = sum(share(b) for b in g); p = sum(share(b)*p for b, p in g.items())/tot
+        elif len(g) > 1: tot = sum(share(b) for b in g); p = min(g.values())      # one-sided long shots carry a big hidden cut, so the lowest price is the closest to fair
+        else: continue                                    # and a single book's is not used at all
+        k = len(g)
+        rows.append(dict(away=aw, home=hm, player=pl, stat=st, n=n, p=p, w=max(FULL_WEIGHT*min(1, tot/.7), .5), bid=None, ask=None, book="Sportsbooks", books=k))
     return rows
