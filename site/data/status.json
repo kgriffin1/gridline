@@ -1,15 +1,15 @@
 {
- "at": "2026-12-28T21:31Z",
+ "at": "2026-12-28T21:35Z",
  "week": 16,
  "props": 17,
  "rankings": 311,
  "sources": {
   "kalshi": "ok",
-  "kalshi_quotes": 293,
-  "propline_requests_left": 916,
+  "kalshi_quotes": 292,
+  "propline_requests_left": 912,
   "propline_games": 1,
   "propline": "ok",
-  "propline_quotes": 919,
+  "propline_quotes": 892,
   "propline_players_by_stat": {
    "fum": 2,
    "ints": 6,
@@ -32,7 +32,7 @@
   "grading": "ok"
  },
  "coverage": {
-  "KC-SF": {
+  "LV-TEN": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -48,7 +48,7 @@
    "rec": 0,
    "tds": 0
   },
-  "DAL-JAX": {
+  "LA-SEA": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -64,7 +64,7 @@
    "rec": 0,
    "tds": 0
   },
-  "HOU-PHI": {
+  "BAL-CLE": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -80,7 +80,7 @@
    "rec": 0,
    "tds": 0
   },
-  "CIN-IND": {
+  "CAR-PIT": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -88,7 +88,7 @@
    "rec": 0,
    "tds": 0
   },
-  "LA-SEA": {
+  "KC-SF": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -96,7 +96,23 @@
    "rec": 0,
    "tds": 0
   },
-  "ARI-NO": {
+  "DET-NYG": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 5,
+   "rec_yds": 9,
+   "rec": 9,
+   "tds": 20
+  },
+  "CHI-GB": {
+   "pass_yds": 0,
+   "pass_tds": 0,
+   "rush_yds": 0,
+   "rec_yds": 0,
+   "rec": 0,
+   "tds": 0
+  },
+  "HOU-PHI": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -120,7 +136,7 @@
    "rec": 0,
    "tds": 0
   },
-  "LV-TEN": {
+  "CIN-IND": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -128,15 +144,7 @@
    "rec": 0,
    "tds": 0
   },
-  "DET-NYG": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 9,
-   "rec": 9,
-   "tds": 20
-  },
-  "BAL-CLE": {
+  "DAL-JAX": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
@@ -144,15 +152,7 @@
    "rec": 0,
    "tds": 0
   },
-  "CAR-PIT": {
-   "pass_yds": 0,
-   "pass_tds": 0,
-   "rush_yds": 0,
-   "rec_yds": 0,
-   "rec": 0,
-   "tds": 0
-  },
-  "CHI-GB": {
+  "ARI-NO": {
    "pass_yds": 0,
    "pass_tds": 0,
    "rush_yds": 0,
