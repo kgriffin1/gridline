@@ -202,20 +202,12 @@ function league(me) {
 }
 
 /* ---------- Sleeper link ---------- */
-/* On Android the Sleeper app opens for any sleeper.com or sleeper: league link but ignores which league it names (tested December 2026; other projects found the same).
-   Its published app links cover only chat pages (/channels, /message, /topics), and each league has a chat with the league's own ID. Invite links are documented to
-   lead to the league. So those are offered as a test, and the one that works is kept on this phone. */
-const DROID = /android/i.test(navigator.userAgent), INV = /^https:\/\/(?:www\.)?sleeper\.(?:com|app)\/i\/[\w-]+$/;
-const SLK = { a: id => `https://sleeper.com/channels/${id}`, b: id => `https://sleeper.com/message/${id}`, c: id => `https://sleeper.com/topics/${id}`, d: id => mem.get('inv', {})[id] || '' };
-const toApp = u => `intent://${u.replace('https://', '')}#Intent;scheme=https;package=com.sleeperbot;S.browser_fallback_url=${encodeURIComponent(u)};end`;
-function sleeperBox(open = false) {
-  const id = mem.get('league', ''); if (!/^\d{12,}$/.test(id)) return ''; const web = `https://sleeper.com/leagues/${id}/team`, k = mem.get('slk2', {})[id] || '', go = k && SLK[k] && SLK[k](id);
-  const main = `<p style="margin:12px 0 0"><a class="open" href="${esc(DROID ? toApp(go || web) : web)}"${DROID ? '' : ' target="_blank" rel="noopener"'}>Open Sleeper</a></p>`; if (!DROID) return main;
-  const line = (x, t) => `<div class="row" style="flex-wrap:nowrap;margin-top:8px"><a class="open alt" style="flex:1" href="${esc(toApp(SLK[x](id)))}">Test ${t}</a><button type="button" data-use="${x}" aria-pressed="${k === x}">${k === x ? 'In use' : 'It worked'}</button></div>`;
-  return main + `<details${open ? ' open' : ''} style="margin-top:8px"><summary class="sm" style="min-height:44px;display:flex;align-items:center;color:var(--hot);cursor:pointer">${k ? 'Change the Sleeper link' : 'Opens the wrong league? Test 4 links'}</summary><p class="sm" style="margin:0 0 4px">First open a different league in Sleeper, so you can tell whether the link switched. After each test, come back here.</p>${line('a', 'A')}${line('b', 'B')}${line('c', 'C')}<label for="inv" style="margin-top:12px">D: your league’s invite link, from Sleeper’s league settings</label><input id="inv" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://sleeper.com/i/…" value="${esc(SLK.d(id))}"><p class="dim sm" id="invN" style="margin:4px 0 0">Stays on this phone.</p>${SLK.d(id) ? line('d', 'D') : ''}${k ? '<p class="sm"><button type="button" class="lkb" style="padding-left:0" data-use="">Go back to the plain shortcut</button></p>' : ''}</details>`;
+/* Only opens the app. Links to a league, team page, league chat or invite were all tested on Android in December 2026: the app ignores which page they name. */
+function sleeperBox() {
+  const id = mem.get('league', ''), web = 'https://sleeper.com' + (/^\d{12,}$/.test(id) ? `/leagues/${id}/team` : ''), app = /android/i.test(navigator.userAgent);
+  return `<p style="margin:12px 0 0"><a class="open" href="${esc(app ? `intent://${id ? `leagues/${id}/team` : 'open'}#Intent;scheme=sleeper;package=com.sleeperbot;S.browser_fallback_url=${encodeURIComponent(web)};end` : web)}"${app ? '' : ' target="_blank" rel="noopener"'}>Open Sleeper</a></p>`;
 }
-$('slb').onclick = e => { const b = e.target.closest('[data-use]'); if (!b) return; const id = mem.get('league', ''); mem.set('slk2', { ...mem.get('slk2', {}), [id]: b.dataset.use }); $('slb').innerHTML = sleeperBox(false); };
-$('slb').oninput = e => { if (e.target.id !== 'inv') return; const v = e.target.value.trim().replace(/[?#].*$/, '').replace(/\/$/, ''), id = mem.get('league', ''); if (!INV.test(v)) { $('invN').textContent = v ? 'That isn’t a Sleeper invite link. It should start with https://sleeper.com/i/' : 'Stays on this phone.'; return; } mem.set('inv', { ...mem.get('inv', {}), [id]: v }); $('slb').innerHTML = sleeperBox(true); };
+['slk', 'slk2', 'inv', 'appLink'].forEach(k => { try { localStorage.removeItem('gl.' + k); } catch { } }); // left over from testing links
 
 /* ---------- league ---------- */
 let HX = null, LG = null, DM = 'all', DS = 'pct'; const FI = { QB: ['p4', 'p6'], K: ['all'], DST: ['all'] };
