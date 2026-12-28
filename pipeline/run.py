@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, merge, utc, fp_ranks
-import export, usage, propline, state, views
+import export, usage, propline, state, views, xfp
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -40,7 +40,7 @@ def main():
     sel = in_season(g, ko, pd.Timestamp.now("UTC"))
     if not sel: print("Off season: nothing to do."); output("skip=1"); return
     season, week = sel; sched = schedule(G, season, week); keep = state.load(season, week, sched, now) or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"      # runs started by hand are always committed
-    R = Roster(S.csv(f"{S.NFLVERSE}/rosters/roster_{season}.csv")); snap = f"data/snapshots/{season}/w{week:02d}/"; stamp = now.replace(":","")
+    W = S.csv(f"{S.NFLVERSE}/rosters/roster_{season}.csv"); R = Roster(W); snap = f"data/snapshots/{season}/w{week:02d}/"; stamp = now.replace(":","")
     raw = attempt("kalshi", S.kalshi_raw, log)
     q = []
     if raw:
@@ -74,6 +74,7 @@ def main():
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
     attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
+    if box is not None: print("xfp:", attempt("xfp", lambda: xfp.update(season, box, W), log))
     rebuilt = attempt("history", lambda: catch_up(season, week, G, model, box), log); print("rebuilt", rebuilt); keep = keep or bool(rebuilt)
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):

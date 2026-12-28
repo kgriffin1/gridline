@@ -25,6 +25,7 @@ In-game odds go to `live.json` on the `live` branch, which is overwritten each t
 | Downloads the day's expert consensus rankings | `data/snapshots/<season>/w<week>/rankings-*.csv.gz` |
 | Fits distributions and freezes each player at his kickoff | `data/projections/<season>-<week>.json` |
 | Grades finished games against nflverse box scores | `site/data/accuracy.json`, `site/data/winprob.json` |
+| Rebuilds expected fantasy points when nflverse posts new plays | `site/data/research.json` |
 | Reads Sleeper's injury list, at most once a day | `site/data/sleeper.json` |
 | Records what each source covered | `site/data/status.json` |
 
@@ -39,6 +40,7 @@ If `ODDS_API_KEY` is set, The Odds API is called only for a game that starts wit
 - `pipeline/backfill_kalshi.py`: past Kalshi quotes, one hour before kickoff (Actions → Backfill Kalshi history); `pipeline/build_history.py` turns them into graded forecasts
 - `pipeline/run.py`: the full update; `pipeline/live.py`: in-game forecasts and the clock
 - `pipeline/usage.py`: recent usage and the regressions for stats with no market; `pipeline/fit_fill.py` fits them
+- `pipeline/xfp.py`: expected fantasy points from play-by-play; `pipeline/fit_xfp.py` fits its models
 - `research/stacked_matchups.py`: the 109-week replay behind the stack results (paths are from the original workspace)
 - `pipeline/fit_models.py`: refits correlations and turnovers; `pipeline/fit_gamma.py` is the script that fitted the fallback (paths are from the original workspace)
 - `site/engine.js`: simulation and lineup search; `site/app.js`: the pages
