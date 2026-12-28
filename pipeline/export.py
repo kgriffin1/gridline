@@ -49,7 +49,7 @@ def spread(q):
 
 def weeks(files, A, snaps, G, out):
     """Every finished week's locked forecasts in short form, for the League tab: who the best lineup was, going by what was known at kickoff.
-    pl: id -> [name, pos]; ko: week -> team -> kickoff; vw: week -> earlier kickoff -> id -> [points, step, spread] as in views.py; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost]"""
+    pl: id -> [name, pos]; ko: week -> team -> kickoff; vw: week -> earlier kickoff -> id -> [points, step, spread] as in views.py; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost, average passing, rushing and receiving yards and touchdowns]"""
     pl, wk, season, rec, kos, vw, D = {}, {}, None, {}, {}, {}, [json.load(open(f)) for f in sorted(files)]
     for d in D:
         for p in d["players"]:
@@ -68,7 +68,7 @@ def weeks(files, A, snaps, G, out):
             m = [p["m"].get(x, p["m"].get("half", 0)+{"std":-.5,"ppr":.5}.get(x, 0)*c) for x in F]
             pl[p["id"]] = [p["name"], p["pos"]]
             T[p["id"]] = [p["team"], p["opp"], p.get("slot") or 1, int(p["pos"]=="DST" or k in on or (k, p["pos"]) in box), [round(float(v),2) for v in m], [round(spread(p["q"].get(x) or p["q"]["half"]),2) for x in F],
-                          None if st.get("ints") is None else round(st["ints"],2), None if st.get("fum") is None else round(st["fum"],3)]
+                          None if st.get("ints") is None else round(st["ints"],2), None if st.get("fum") is None else round(st["fum"],3), None if "pass_yds" not in st and "rec_yds" not in st else [round(st.get(x) or 0) for x in ("pass_yds","rush_yds","rec_yds")]+[round(st.get("tds") or 0, 2)]]
         near = lambda i, v: T[i][3] and abs((T[i][4]+[0,0])[{"QB":0,"K":0,"DST":0}.get(pl[i][1], 1)]-v[0]) < .15      # left out: the kickoff forecast says the same
         vw[w], open_ = {}, set()                          # once a player has a stored view, every later one is stored too, so the app never falls back to a stale one
         for t, L in sorted(V.items()):

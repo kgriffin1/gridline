@@ -75,8 +75,8 @@ def forecast(p, Q, model, now):
         elif s in YARDS: D[s] = fit(s, [(max(2, round(m*.85)), .5, 1)])
         else: D[s] = fit(s, [(1, 1-np.exp(-max(m, .02)), 1)])
     D["fum"] = fit("fum", [(1, max(1-np.exp(-m0.get("fum", 0)*w), .0011), 1)])      # only fumbles still to come; ones that happened are in his live score
-    X, means = simulate(pos, D, model, n=8000); means.pop("move", None)
-    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, by=sorted(got))
+    X, means = simulate(pos, D, model, n=8000); means.pop("move"); bn = means.pop("bonus")
+    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, bn=bn, by=sorted(got))
 
 def build(raw, players, model, now, over=()):
     Q = quotes(raw); out = {}

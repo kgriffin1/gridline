@@ -105,13 +105,28 @@ def simulate(pos, dists, model, n=20000, seed=7):
         if "fum" in dists: X["fum"] = dists["fum"].ppf(((X["fum"]+rng.random(n)).argsort().argsort()+.5)/n)
         T = X["ints"]+2*X["fum"]
         out = {"p4": x4-T, "p6": x4+2*g("pass_tds")-T}
-        curve = quantiles(out["p4"]); move = [np.round((quantiles(out["p4"]-X[s])-curve)*10).astype(int).tolist() for s in ("ints", "fum")]      # for leagues with other penalties
     else:
         us = model["usage"]; X["fum"] = dists["fum"].ppf(rng.random(n)) if "fum" in dists else rng.poisson(dists.get("fum_rate", us["fum_per_touch"][pos])*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
     means = {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
-    if pos == "QB": means["move"] = move
+    means["move"], means["bonus"] = parts(out["p4" if pos == "QB" else "half"], X)
     return out, means
+
+KNOTS = [0,2,5,10,20,30,40,50,60,70,80,90,95,98,100]      # places in LEVELS where the parts below are saved
+GAMES = {"p300":("pass_yds",300,400),"p400":("pass_yds",400,1e9),"r100":("rush_yds",100,200),"r200":("rush_yds",200,1e9),"c100":("rec_yds",100,200),"c200":("rec_yds",200,1e9)}
+
+def parts(points, X):
+    """What a day at each level of points is made of: average yards, touchdowns, turnovers and big games there. With this the app can rescore a finished
+    curve for any league, because changing a stat's value by d moves the curve at each level by d times the average of that stat at that level."""
+    n = len(points); o = np.argsort(points, kind="stable"); C = {s: X[s] for s in ("ints","fum","pass_yds","rush_yds","rec_yds","tds") if s in X}; big = {}
+    for k, (s, a, b) in GAMES.items():
+        if s in X and (m := float(np.mean(v := (X[s] >= a)&(X[s] < b)))) >= .002: C[k] = v; big[k] = round(m, 3)
+    out = {}
+    for s, v in C.items():
+        c = np.r_[0, np.cumsum(np.asarray(v, float)[o])]; L = []
+        for k in KNOTS: i = LEVELS[k]*n; h = min(max(.4*min(i, n-i), 30), .015*n); a, b = int(max(i-h, 0)), int(min(i+h, n)); L.append((c[b]-c[a])/(b-a))
+        if max(np.abs(L)) > 0: out[s] = [round(x) if s in YARDS else round(x, 2) for x in L]
+    return out, big
 
 def pick(quint, table, rng):
     C = np.cumsum(table, 1); r = rng.random(len(quint)); return (r[:, None] > C[quint][:, :-1]).sum(1).astype(float)
