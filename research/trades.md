@@ -24,3 +24,15 @@ Finder's side gained in 75% of trades, partner 57%, both 36%. Season averages: f
 Random 1-for-1 trades: actual gain rose about 1.06 per 1.00 forecast.
 
 Win chances, 32,640 team-weeks (forecast -> actual): .32 -> .32, .38 -> .37, .43 -> .42, .48 -> .47, .52 -> .53, .57 -> .58, .62 -> .63, .68 -> .68.
+
+## Waivers
+
+Same engine, one team. Free agents (top 10-20 healthy per position plus a few injured) are each tried against the 8 cheapest drops, then the best 3 drops per player are valued on 300-900 futures.
+Replay: 800 mock leagues, 2019-2026, after weeks 4 to 12, top 5 suggestions each (4,000 pickups). Standard errors across the 8 seasons.
+
+| | forecast | actual | with a random drop instead |
+|---|---|---|---|
+| all five | .034 | .025 +- .012 | -.139 +- .008 |
+| top one | .049 | .063 +- .019 | -.126 +- .026 |
+
+Top one helped 34%, hurt 30%. Season averages: positive in 6 of 8 (2019: -.02, 2024: -.02).
