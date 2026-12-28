@@ -196,6 +196,6 @@
     return [...bad.values()].sort((a, b) => a.t - b.t || b.loss - a.loss);
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { inGame, season, decisions, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, season, decisions, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

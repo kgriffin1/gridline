@@ -48,7 +48,7 @@ def score(p, pos, m):
     rp = R.rusher_player_id.map(pos).fillna("RB").to_numpy(str); kn = (R.qb_kneel.fillna(0) == 1).to_numpy(); R["xyds"] = np.where(kn, -1., np.clip(f("ryd", rush_x(R, rp)), -1, R.yardline_100)); R["xtd"] = np.where(kn, 0, logit(f("rutd", rutd_x(R, rp))))
     return T, R
 
-VERSION = 2
+VERSION = 3
 BOX = dict(rec="receptions", ry="receiving_yards", rt="receiving_tds", uy="rushing_yards", ut="rushing_tds", cmp="completions", py="passing_yards", pt="passing_tds", int="passing_interceptions", fl="fumbles_lost_total", fa="fumbles_total", fp="passing_first_downs", fu="rushing_first_downs", fr="receiving_first_downs", st="special_teams_tds")
 BIG = dict(c100=("receiving_yards",100,200), c200=("receiving_yards",200,1e9), r100=("rushing_yards",100,200), r200=("rushing_yards",200,1e9), p300=("passing_yards",300,400), p400=("passing_yards",400,1e9))
 
@@ -70,15 +70,27 @@ def table(p, box, roster, season, m, least=8):
         out.append(dict(gid=i, id=ids.get(i, "g:"+i), n=a["name"], p=q, t=a.team, g=int(a.g), tgt=int(d.tgt), car=int(d.car), att=int(d.att), x={k: round(v, 2) for k, v in x.items() if round(v, 2)}, a={k: round(float(a[k]), 2) for k in (*BOX, *BIG, "two") if a[k] and pd.notna(a[k])}))
     return out, sorted({int(w) for w in p.week})
 
+OUTLOOK = "site/data/outlook"
+
 def forecast(p, box, roster, season, games, snaps, m, w):
     """Per-game stats for the rest of the season, and how many games each team has left."""
     import ros
     b = box[box.season == season]; T, R = score(p, dict(zip(b.player_id, b.position.replace({"FB":"RB","HB":"RB"}))), m); g = games[(games.season == season)&(games.game_type == "REG")&(games.week <= ros.END)&games.home_score.isna()]
     left = {}; [left.update({t: left.get(t, 0)+1}) for t in [*g.home_team, *g.away_team]]
-    if not 3 <= w < ros.END or not left: return {}, left
-    prev = ros.last_year(ros.weekly(box, None, None, m["fum"], None, roster, games, season-1)); M = json.load(open("data/ros_model.json")); P = ros.predict(ros.features(ros.weekly(box, T, R, m["fum"], snaps, roster, games, season), w, prev), M)
-    for d in P.values(): d["two"] = round((d.get("rt", 0)+d.get("pt", 0))*m["two"][0]+d.get("ut", 0)*m["two"][1], 3)
-    return P, left
+    M = json.load(open("data/ros_model.json"))
+    if w < 3: return {}, left, M["z"]
+    prev = ros.last_year(ros.weekly(box, None, None, m["fum"], None, roster, games, season-1)); D = ros.weekly(box, T, R, m["fum"], snaps, roster, games, season); two = lambda d: round((d.get("rt", 0)+d.get("pt", 0))*m["two"][0]+d.get("ut", 0)*m["two"][1], 3)
+    # outlook files, for trades: everyone's forecast after each week, so a trade can also be tried as of an earlier week
+    sl = {a: str(int(b)) for a, b in zip(roster.gsis_id, roster.sleeper_id) if pd.notna(a) and pd.notna(b)}; reg = games[(games.season == season)&(games.game_type == "REG")]; sch = {}
+    for h, a, k in zip(reg.home_team, reg.away_team, reg.week): sch.setdefault(h, {})[int(k)] = a; sch.setdefault(a, {})[int(k)] = h
+    for k in range(3, min(w, ros.END-1)+1):
+        f = f"{OUTLOOK}/{season}-{k:02d}.json"
+        if k < w and os.path.exists(f): continue
+        F = ros.features(D, k, prev, True); A = ros.predict_all(F, M); tm = D[D.week <= k].sort_values("week").groupby("player_id").team.last(); os.makedirs(OUTLOOK, exist_ok=True)
+        json.dump(dict(season=season, after=k, stats=[*ros.STATS, "two"], games=sch, players={sl[i]: [F.pos[i], tm[i], int(F.gone[i]), int(F.g[i]), [round(d.get(s, 0), 2) for s in ros.STATS]+[round(two(d), 3)]] for i, d in A.items() if i in sl}), open(f, "w"), separators=(",",":"))
+    P = ros.predict(ros.features(D, w, prev), M) if w < ros.END and left else {}
+    for d in P.values(): d["two"] = two(d)
+    return P, left, M["z"]
 
 def update(season, box, roster, games, out="site/data/research.json"):
     """Rebuilds the table only when nflverse has posted new plays: the file is 17 MB and changes a few times a week."""
@@ -90,7 +102,7 @@ def update(season, box, roster, games, out="site/data/research.json"):
     if old.get("tag") == tag: return "unchanged"
     p = pd.read_csv(io.BytesIO(S.get(url)[0]), compression="gzip", usecols=COLS, low_memory=False); m = json.load(open("data/xfp_model.json")); rows, weeks = table(p, box, roster, season, m)
     if len(rows) < len(old.get("rows", []))*.8 and old.get("season") == season: raise ValueError(f"only {len(rows)} players, had {len(old['rows'])}")      # a half-posted file must not wipe the table
-    P, left = forecast(p, box, roster, season, games, S.csv(sn), m, weeks[-1])
+    P, left, z = forecast(p, box, roster, season, games, S.csv(sn), m, weeks[-1])
     for x in rows:
         if (d := P.get(x.pop("gid"))) and left.get(x["t"]): x["pr"] = d
-    json.dump(dict(tag=tag, left=left, season=season, weeks=weeks, at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), rows=rows), open(out, "w"), separators=(",",":")); return f"{len(rows)} players, {sum('pr' in x for x in rows)} forecasts, through week {weeks[-1]}"
+    json.dump(dict(tag=tag, left=left, z=z, season=season, weeks=weeks, at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), rows=rows), open(out, "w"), separators=(",",":")); return f"{len(rows)} players, {sum('pr' in x for x in rows)} forecasts, through week {weeks[-1]}"

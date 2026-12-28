@@ -1,0 +1,74 @@
+/* Trades, valued in expected wins. Runs in the worker and in Node for the tests.
+   Every player gets a season's worth of possible futures: a true level that drifts away from the forecast, a chance of being active each week, and the spread of one game's score around his level.
+   Lineup totals are close to normal, so win chances use a formula; tests/engine.test.js checks it against drawing every player from a gamma.
+   Each team starts its best available lineup every week, going by what a manager would know by then. A trade is worth the change in expected wins over the games left.
+   The constants were measured on 2017-2026 play: see research/trades.md */
+(function (root) {
+  'use strict';
+  const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.Engine, POS = ['QB', 'RB', 'WR', 'TE'], PI = { QB: 0, RB: 1, WR: 2, TE: 3 };
+  const DRIFT = { QB: [4.5, .67], RB: [7.4, .46], WR: [4.4, .55], TE: [3.4, .3] };      // variance of true level around the forecast: now, and added per week
+  const SPREAD = { QB: [32, 1.2], RB: [1, 4.1], WR: [-4, 5], TE: [-7.5, 5] };           // variance of one game's score: a + b x level
+  const FIRST = [.94, .38, .29, .26, .16], STAY = .915, BACK = [.3, .27, .27, .25, .15]; // active next game by games missed; active again after playing; back after sitting
+  const STACK = { WR: .27, TE: .25, RB: .05 }, KDV = 24, TAKE = { FLEX: [1, 2, 3], SUPER_FLEX: [0, 1, 2, 3], REC_FLEX: [2, 3], WRRB_FLEX: [1, 2] }, WIDE = ['WRRB_FLEX', 'REC_FLEX', 'FLEX', 'SUPER_FLEX'];
+  const spread = (pos, m) => Math.max(SPREAD[pos][0] + SPREAD[pos][1] * m, 9);
+  function shape(slots) { const base = [0, 0, 0, 0]; let kd = 0; const flex = []; for (const s of slots) if (s in PI) base[PI[s]]++; else if (TAKE[s]) flex.push(s); else kd++; flex.sort((a, b) => WIDE.indexOf(a) - WIDE.indexOf(b)); return { base, flex: flex.map(s => TAKE[s]), kd }; }
+  const inv = p => { // normal quantile (Acklam)
+    const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239], b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572], c = [-.007784894002430293, -.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783], d = [.007784695709041462, .3224671290700398, 2.445134137142996, 3.754408661907416];
+    if (p < .02425) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); } if (p > .97575) return -inv(1 - p);
+    const q = p - .5, r = q * q; return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  };
+  /* job: { weeks: [..], slots, players: [{ pos, team, m, gone, out, now }], teams: [[player index..]..], opp: [week][team] -> team or -1, plays: team -> week -> true, rep: { QB: .. } }
+     m: forecast points per game; gone: team games missed in a row; out: ruled out for the first week; now: this week's own forecast { m, v } */
+  function world(job, S, seed = 11) {
+    const r = E.rng(seed), W = job.weeks.length, N = job.players.length, n = W * S, w_ = { job, S, W, sh: shape(job.slots), act: [], mu: [], bel: [] }, perm = new Uint16Array(S);
+    const lay = () => { for (let i = 0; i < S; i++) perm[i] = i; for (let i = S - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), t = perm[i]; perm[i] = perm[j]; perm[j] = t; } return perm; };
+    for (let i = 0; i < N; i++) { const p = job.players[i], act = new Uint8Array(n), mu = new Float32Array(n), bel = new Float32Array(n); w_.act.push(act); w_.mu.push(mu); w_.bel.push(bel); if (!(p.pos in PI)) continue;
+      const [a, b] = DRIFT[p.pos], z = new Float64Array(S), on = new Uint8Array(S), g = Math.min(p.gone || 0, 4), q = lay().slice(), sv = spread(p.pos, p.m); for (let s = 0; s < S; s++) z[s] = Math.sqrt(a) * inv((q[s] + .5) / S);
+      let games = 0; for (let w = 0; w < W; w++) { const wk = job.weeks[w], plays = !!(job.plays[p.team] || {})[wk], t2 = a + b * w, sig2 = Math.log(1 + t2 / Math.max(p.m * p.m, 1)), sig = Math.sqrt(sig2), k = games, lam = k * t2 / (k * t2 + sv), u = lay();
+        for (let s = 0; s < S; s++) { if (w) z[s] += Math.sqrt(b) * inv((u[s] + .5) / S); const j = w * S + s; if (plays) { const c = !games ? (p.out ? 0 : p.sure ?? FIRST[g]) : on[s] ? STAY : BACK[p.out && g < 4 ? 3 : g]; on[s] = r() < c ? 1 : 0; act[j] = on[s]; }
+          let m = Math.max(p.m, .5) * Math.exp(sig * z[s] / Math.sqrt(t2) - sig2 / 2), e = p.m + lam * (m - p.m); if (!w && p.now) { m = p.now.m; e = m; } mu[j] = m; bel[j] = e; } if (plays) games++; } }
+    w_.line = job.teams.map(t => lineup(w_, t)); w_.avg = Array.from({ length: W }, (_, w) => { let m = 0, v = 0, q = 0, c = 0; for (const l of w_.line) for (let s = 0; s < S; s++) { const j = w * S + s; m += l.mu[j]; q += l.mu[j] ** 2; v += l.v[j]; c++; } m /= c; return [m, v / c + Math.max(q / c - m * m, 0)]; }); return w_;
+  }
+  /* Average and variance of a roster's best lineup in every week of every future. Free agents at replacement level fill any hole. */
+  function lineup(w_, roster, used = null) {
+    const { S, W, sh, act, mu, bel, job } = w_, n = W * S, M = new Float32Array(n), V = new Float32Array(n), R = [[], [], [], []], P = job.players; for (const i of roster) if (P[i].pos in PI) R[PI[P[i].pos]].push(i);
+    const L = R.map(x => new Int32Array(x.length + 1)), len = [0, 0, 0, 0], at = [0, 0, 0, 0], rep = POS.map(p => job.rep[p]), rv = POS.map((p, k) => spread(p, rep[k])), qs = new Int32Array(4), cs = new Int32Array(16);
+    for (let j = 0; j < n; j++) { let m = sh.kd * 8, v = sh.kd * KDV, nq = 0, nc = 0;
+      for (let k = 0; k < 4; k++) { let c = 0; const l = L[k], x = R[k]; for (let a = 0; a < x.length; a++) { const i = x[a]; if (!act[i][j]) continue; const b = bel[i][j]; if (b <= rep[k]) continue; let e = c++; while (e > 0 && bel[l[e - 1]][j] < b) { l[e] = l[e - 1]; e--; } l[e] = i; } len[k] = c; at[k] = 0; }
+      const put = k => { if (at[k] < len[k]) { const i = L[k][at[k]++], x = mu[i][j]; m += x; v += spread(POS[k], x); if (k === 0) qs[nq++] = i; else cs[nc++] = i; if (used) used[i][j] = 1; } else { m += rep[k]; v += rv[k]; } };
+      for (let k = 0; k < 4; k++) for (let a = 0; a < sh.base[k]; a++) put(k);
+      for (const T of sh.flex) { let b = -1, bv = -1; for (const k of T) { const x = at[k] < len[k] ? bel[L[k][at[k]]][j] : rep[k]; if (x > bv) { bv = x; b = k; } } put(b); }
+      for (let a = 0; a < nq; a++) for (let c = 0; c < nc; c++) { const x = P[qs[a]], y = P[cs[c]]; if (x.team === y.team) v += 2 * STACK[y.pos] * Math.sqrt(spread('QB', mu[qs[a]][j]) * spread(y.pos, mu[cs[c]][j])); }
+      M[j] = m; V[j] = v; } return { mu: M, v: V };
+  }
+  /* Win chance for team a's lineup in each week. swap: lineups that replace a team's own (both sides of a trade) */
+  function odds(w_, a, la, swap = null, each = null) {
+    const { S, W, job, line, avg } = w_, out = new Float64Array(W); for (let w = 0; w < W; w++) { const o = job.opp[w][a]; if (o === -2) { out[w] = NaN; continue; } const lb = o >= 0 ? swap && swap[o] || line[o] : null; let t = 0; for (let s = 0; s < S; s++) { const j = w * S + s, d = lb ? (la.mu[j] - lb.mu[j]) / Math.sqrt(la.v[j] + lb.v[j]) : (la.mu[j] - avg[w][0]) / Math.sqrt(la.v[j] + avg[w][1]), p = E.cdf(d); t += p; if (each) each[s] += p; } out[w] = t / S; } return out;
+  }
+  const sum = x => { let t = 0; for (const v of x) if (v === v) t += v; return t; }, vor = (job, i) => { const p = job.players[i]; return p.pos in PI ? p.m * (p.gone >= 3 ? .6 : 1) - job.rep[p.pos] : 0; };
+  function rosters(job, a, b, give, get) { // after the trade; whoever ends up with extra players drops his least useful ones
+    const mk = (t, out, inn) => { const r = job.teams[t].filter(i => !out.includes(i)), cut = [], over = inn.length - out.length; if (over > 0) { const c = r.filter(i => job.players[i].pos in PI && !job.players[i].ir).sort((x, y) => vor(job, x) - vor(job, y)); for (const i of c.slice(0, over)) { cut.push(i); r.splice(r.indexOf(i), 1); } } return [r.concat(inn), cut]; }; return [mk(a, give, get), mk(b, get, give)];
+  }
+  function gains(w_, a, b, give, get, floor = -9) { // quick version for the finder: [change for a, change for b]
+    const job = w_.job, [[ra], [rb]] = rosters(job, a, b, give, get); w_.base ||= []; const base = t => w_.base[t] ??= sum(odds(w_, t, w_.line[t])), la = lineup(w_, ra), meet = job.opp.some(o => o[a] === b); if (!meet) { const x = sum(odds(w_, a, la)) - base(a); if (x < floor) return [x, -9]; }
+    const lb = lineup(w_, rb), sw = { [a]: la, [b]: lb }; return [sum(odds(w_, a, la, sw)) - base(a), sum(odds(w_, b, lb, sw)) - base(b)];
+  }
+  function analyze(job, a, b, give, get, S = 800) {
+    const w_ = world(job, S), W = w_.W, [[ra, ca], [rb, cb]] = rosters(job, a, b, give, get), mark = () => job.players.map(() => null), U0 = {}, U1 = {}, moved = [...give, ...get], n = W * S, blank = o => { for (const i of [...ra, ...rb, ...job.teams[a], ...job.teams[b]]) o[i] ||= new Uint8Array(n); return o; }; blank(U0); blank(U1);
+    lineup(w_, job.teams[a], U0); lineup(w_, job.teams[b], U0); const la = lineup(w_, ra, U1), lb = lineup(w_, rb, U1), sw = { [a]: la, [b]: lb }, side = (t, l) => { const e0 = new Float64Array(S), e1 = new Float64Array(S), before = odds(w_, t, w_.line[t], null, e0), after = odds(w_, t, l, sw, e1), d = Array.from(e1, (x, i) => x - e0[i]).sort((x, y) => x - y), pts = x => { let v = 0; for (let j = 0; j < n; j++) v += x.mu[j]; return v / n; }; return { before: [...before], after: [...after], gain: sum(after) - sum(before), range: [d[Math.floor(.1 * S)], d[Math.floor(.5 * S)], d[Math.floor(.9 * S)]], better: d.filter(x => x > 0).length / S, pts: [pts(w_.line[t]), pts(l)] }; };
+    const who = i => { const st = (U, j0 = 0, j1 = n) => { let c = 0; for (let j = j0; j < j1; j++) c += U[i][j]; return c; }, lv = [], wk = []; for (let s = 0; s < S; s++) { let m = 0, k = 0, c = 0; for (let w = 0; w < W; w++) { const j = w * S + s; if ((job.plays[job.players[i].team] || {})[job.weeks[w]]) { m += w_.mu[i][j]; k++; } c += U1[i][j]; } lv.push(k ? m / k : 0); wk.push(c); } const ix = lv.map((_, s) => s).sort((x, y) => lv[x] - lv[y]), near = f => { const c = Math.floor(f * S), z = ix.slice(Math.max(0, c - Math.ceil(S * .05)), c + Math.ceil(S * .05)); return [z.reduce((t, s) => t + lv[s], 0) / z.length, z.reduce((t, s) => t + wk[s], 0) / z.length]; };
+      return { i, before: job.weeks.map((_, w) => st(U0, w * S, w * S + S) / S), after: job.weeks.map((_, w) => st(U1, w * S, w * S + S) / S), active: job.weeks.map((_, w) => { let c = 0; for (let s = 0; s < S; s++) c += w_.act[i][w * S + s]; return c / S; }), worlds: [near(.1), near(.5), near(.9)] }; };
+    return { a: { ...side(a, la), cut: ca }, b: { ...side(b, lb), cut: cb }, moved: moved.filter(i => job.players[i].pos in PI).map(who) };
+  }
+  /* Every 1-for-1, 2-for-1, 1-for-2 and 2-for-2 deal with every team. A rough pass on a few futures throws out most of them; the rest are valued again on many. Kept only when both sides gain. */
+  function find(job, a, say = () => { }, opt = {}) {
+    const keep = opt.keep ?? .02, W0 = job.weeks.length, few = W0 > 5 ? [0, 1, 2, 3, 4].map(k => Math.round(k * (W0 - 1) / 4)) : null, jr = few ? { ...job, weeks: few.map(k => job.weeks[k]), opp: few.map(k => job.opp[k]) } : job, up = few ? W0 / 5 : 1, w1 = world(jr, opt.rough || 14, 5), out = [], use = t => job.teams[t].filter(i => job.players[i].pos in PI && job.players[i].m > job.rep[job.players[i].pos] * .8).sort((x, y) => vor(job, y) - vor(job, x)).slice(0, opt.deep || 11), mine = use(a), pairs = L => L.flatMap((x, i) => L.slice(i + 1).map(y => [x, y])), one = L => L.map(x => [x]);
+    const VO = new Map(), val = s => s.reduce((t, i) => { if (!VO.has(i)) VO.set(i, Math.max(vor(job, i), 0)); return t + VO.get(i); }, 0), sets = [...one(mine), ...pairs(mine)].map(s => [s, val(s)]), them = job.teams.map((_, t) => t).filter(t => t !== a && (opt.with == null || opt.with === t)); let done = 0, tried = 0; const rough = [];
+    for (const b of them) { const th = use(b), S2 = [...one(th), ...pairs(th)].map(s => [s, val(s)]);
+      for (const [g, vg] of sets) for (const [h, vh] of S2) { if (Math.abs(vg - vh) > Math.max(1.5, .25 * Math.max(vg, vh))) continue; if (g.length === h.length && g.map(i => job.players[i].pos).sort().join() === h.map(i => job.players[i].pos).sort().join() && g.length === 1) continue; tried++; const [x, y] = gains(w1, a, b, g, h, -.01); if (x > -.01 && y > -.01) rough.push([b, g, h, x * up, y * up]); }
+      say('Checking trades', ++done / them.length * .7); }
+    rough.sort((x, y) => Math.min(y[3], y[4]) + .3 * (y[3] + y[4]) - Math.min(x[3], x[4]) - .3 * (x[3] + x[4])); const L = rough.slice(0, opt.fine || 300), w2 = world(job, opt.S || 240, 23); L.forEach(([b, g, h], k) => { const [x, y] = gains(w2, a, b, g, h); if (x >= keep && y >= keep) out.push({ b, give: g, get: h, me: x, them: y }); if (k % 20 === 0) say('Valuing the best ones', .7 + .3 * k / L.length); });
+    return { list: out.sort((x, y) => y.me - x.me), tried, passed: rough.length };
+  }
+  const api = { world, lineup, odds, gains, analyze, find, rosters, spread, DRIFT, SPREAD, sum }; if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Trade = api;
+})(typeof self !== 'undefined' ? self : this);
