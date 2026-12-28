@@ -81,6 +81,7 @@
     const KEEP = 400; let top = [], floor = -1; // finalists: the best 400 on the first 1,500 simulations
     for (const c of M) {
       const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push([i, j]); });
+      if (!seq.length) continue;                            // every spot has kicked off, or nobody is left to fill the open ones
       (function go(d, from) {
         const [pi] = seq[d], L = by[pi], last = d === n - 1, same = d + 1 < n && seq[d + 1][0] === pi; let rem = 0; for (let e = d; e < n && seq[e][0] === pi; e++) rem++;
         for (let i = from; i <= L.length - rem; i++) {

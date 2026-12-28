@@ -60,3 +60,10 @@ console.log('ok');
     const go = S => E.decisions({ slots, starters: S.map(i => my[i].id), opp: th.map(p => p.id), avail: { [SUN]: my.map(p => p.id) } }, [SUN], P, C), best = all[0][1]; assert.strictEqual(go(best).length, 0);
     for (const [p, S] of all.filter((_, i) => i % 37 === 5)) { const r = go(S), fixed = S.map(i => my[i].id).map(i => (r.find(x => x.s === i) || { o: i }).o), q = win(fixed.map(i => +i.slice(1))); assert(all[0][0] - q <= .002 + 1e-9, 'making the swaps reaches the best lineup'); assert(r.length === 0 ? all[0][0] - p <= .002 + 1e-9 : all[0][0] - p > .002 - 1e-9); } }
   console.log('decisions ok'); }
+
+// 7. nothing left to decide: every spot kicked off, or an open spot with nobody to fill it
+{ const Q = Array.from({ length: 101 }, (_, i) => i * 3), mk = (pos, team, o = {}) => ({ name: pos + team, pos, team, opp: 'Z' + team, slot: 1, q: Q, mean: 15, med: 15, ...o }), done = (pos, v) => mk(pos, 'D' + v, { fixed: v, mean: v, started: true });
+  const pl = [done('QB', 20), done('WR', 9), mk('WR', 'L', { live: { pts: 5, left: .5 }, started: true }), done('RB', 14), mk('QB', 'O'), mk('WR', 'P')], base = { players: pl, C, opponents: [[4, 5]], N: 4000 };
+  const a = E.solve({ ...base, slots: [], locked: [0, 1], cand: [], current: [0, 1], fa: [] }); assert(Math.abs(a.best.p - a.current.p) < 1e-9 && a.best.p > .3 && a.best.p < .9 && a.mine.every(x => x === 29) && !a.why.length && !a.waivers.length);
+  const b = E.solve({ ...base, slots: ['RB'], locked: [0, 2], cand: [], current: [0, 2], fa: [] }); assert(b.best.p === b.current.p && b.best.p > 0);
+  const c = E.solve({ ...base, players: [...pl, mk('RB', 'F')], slots: ['RB'], locked: [0, 2], cand: [], current: [0, 2], fa: [6] }); assert(c.waivers.length === 1 && c.waivers[0].gain > .05); console.log('nothing left to decide ok'); }
