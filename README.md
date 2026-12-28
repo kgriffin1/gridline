@@ -44,7 +44,7 @@ If `ODDS_API_KEY` is set, The Odds API is called only for a game that starts wit
 - `pipeline/ros.py`: rest-of-season forecast; `pipeline/fit_ros.py` fits it and runs the walk-forward test (`site/data/forecast_test.json`)
 - `research/stacked_matchups.py`: the 109-week replay behind the stack results (paths are from the original workspace)
 - `pipeline/fit_models.py`: refits correlations and turnovers; `pipeline/fit_gamma.py` is the script that fitted the fallback (paths are from the original workspace)
-- `site/engine.js`: simulation and lineup search; `site/app.js`: the pages
+- `site/engine.js`: simulation and lineup search; `site/app.js`: the pages. Leagues load from Sleeper or ESPN; `eWeek()` turns ESPN's answers into Sleeper's format, using the player ID table in `site/data/espn.json`
 
 Tests: `python tests/test_pipeline.py` and `node tests/engine.test.js`
 
