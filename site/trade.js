@@ -70,10 +70,10 @@
     rough.sort((x, y) => Math.min(y[3], y[4]) + .3 * (y[3] + y[4]) - Math.min(x[3], x[4]) - .3 * (x[3] + x[4])); const L = rough.slice(0, opt.fine || 300), w2 = world(job, opt.S || 240, 23); L.forEach(([b, g, h], k) => { const [x, y] = gains(w2, a, b, g, h); if (x >= keep && y >= keep) out.push({ b, give: g, get: h, me: x, them: y }); if (k % 20 === 0) say('Valuing the best ones', .7 + .3 * k / L.length); });
     return { list: out.sort((x, y) => y.me - x.me), tried, passed: rough.length };
   }
-  /* Waivers. job also has fa: [free agent index..] and open: spare roster spots for team a.
+  /* Waivers. A player with lk can't be dropped right now, because his game has started. job also has fa: [free agent index..] and open: spare roster spots for team a.
      Who can go: anyone not on injured reserve, plus kickers and defenses beyond the ones the league starts, which are worth nothing here. */
   const futures = job => Math.min(900, Math.max(300, Math.round(6000 / job.weeks.length)));
-  function droppable(job, a) { const P = job.players, t = job.teams[a], extra = k => t.filter(i => P[i].pos === k).sort((x, y) => P[y].m - P[x].m).slice(job.slots.filter(s => s === k || k === 'DST' && s === 'DEF').length); return [...t.filter(i => P[i].pos in PI && !P[i].ir), ...extra('K'), ...extra('DST')]; }
+  function droppable(job, a) { const P = job.players, t = job.teams[a], extra = k => t.filter(i => P[i].pos === k).sort((x, y) => P[y].m - P[x].m).slice(job.slots.filter(s => s === k || k === 'DST' && s === 'DEF').length); return [...t.filter(i => P[i].pos in PI && !P[i].ir), ...extra('K'), ...extra('DST')].filter(i => !P[i].lk); }
   const claim = (w_, a, add, drop) => { w_.base ||= []; const l = w_.job.teams[a].filter(i => i !== drop), b = w_.base[a] ??= sum(odds(w_, a, w_.line[a])); if (add != null) l.push(add); return sum(odds(w_, a, lineup(w_, l))) - b; };
   /* Best drop first. Within a hair of each other, the spare kicker or defense goes, then the player with the lowest forecast. */
   const order = job => { const k = i => i == null ? -2 : job.players[i].pos in PI ? job.players[i].m : -1; return L => { const s = L.slice().sort((x, y) => y[1] - x[1]), top = s.filter(x => x[1] > s[0][1] - 3e-4).sort((x, y) => k(x[0]) - k(y[0])); return [...top, ...s.filter(x => !top.includes(x))]; }; };
