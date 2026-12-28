@@ -74,7 +74,7 @@ def main():
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
     attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
-    if box is not None: print("xfp:", attempt("xfp", lambda: xfp.update(season, box, W), log))
+    if box is not None: print("xfp:", attempt("xfp", lambda: xfp.update(season, box, W, G), log))
     rebuilt = attempt("history", lambda: catch_up(season, week, G, model, box), log); print("rebuilt", rebuilt); keep = keep or bool(rebuilt)
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):

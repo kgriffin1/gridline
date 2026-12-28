@@ -8,9 +8,9 @@ FIT = range(2021, 2026)
 def positions(f):
     s = pd.read_csv(f, usecols=["player_id","position"], low_memory=False).dropna().drop_duplicates("player_id", keep="last"); return dict(zip(s.player_id, s.position.replace({"FB":"RB","HB":"RB"})))
 
-def main(pbp, stats):
-    P, pos = [], []
-    for y in FIT: d = pd.read_parquet(f"{pbp}/pbp{y}.parquet", columns=X.COLS); m = positions(f"{stats}/p{y}.csv"); d["_t"], d["_r"] = d.receiver_player_id.map(m).fillna(""), d.rusher_player_id.map(m).fillna("RB"); P.append(d)
+def load(pbp, stats, y): d = pd.read_parquet(f"{pbp}/pbp{y}.parquet", columns=X.COLS); m = positions(f"{stats}/p{y}.csv"); d["_t"], d["_r"] = d.receiver_player_id.map(m).fillna(""), d.rusher_player_id.map(m).fillna("RB"); return d
+
+def train(P):
     raw = pd.concat(P, ignore_index=True); T, R = X.tidy(raw); A = T[T.receiver_player_id.notna()&T.air_yards.notna()]; a = A["_t"].to_numpy(str); F, G = X.pass_x(A, a), X.rtd_x(A, a)
     lr = lambda F, y: [round(v, 5) for v in LogisticRegression(C=50, max_iter=5000, fit_intercept=False).fit(F, y).coef_[0].tolist()]
     ols = lambda F, y: [round(v, 5) for v in Ridge(alpha=1., fit_intercept=False).fit(F, y).coef_.tolist()]
@@ -21,6 +21,9 @@ def main(pbp, stats):
     # fumbles lost per touch: per carry, per catch, and per dropback for quarterbacks (sacks included)
     reg = raw[raw.season_type == "REG"]; L = reg[(reg.fumble_lost == 1)]; own = lambda c: (L.fumbled_1_player_id == L[c]).sum(); qb = R._r == "QB"
     M["fum"] = dict(carry=round(float((L.fumbled_1_player_id == L.rusher_player_id)[L._r != "QB"].sum()/(~qb).sum()), 5), catch=round(float((L.fumbled_1_player_id == L.receiver_player_id).sum()/T.complete_pass.sum()), 5), qb=round(float(((L.fumbled_1_player_id == L.passer_player_id)|((L.fumbled_1_player_id == L.rusher_player_id)&(L._r == "QB"))).sum()/(len(T)+qb.sum())), 5))
-    M["seasons"] = [FIT[0], FIT[-1]]; json.dump(M, open("data/xfp_model.json","w"), separators=(",",":")); return M
+    return M
+
+def main(pbp, stats):
+    M = train([load(pbp, stats, y) for y in FIT]); M["seasons"] = [FIT[0], FIT[-1]]; json.dump(M, open("data/xfp_model.json","w"), separators=(",",":")); return M
 
 if __name__ == "__main__": os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); print({k: v for k, v in main(*sys.argv[1:3]).items() if k in("two","fum","blank","int_other")})
