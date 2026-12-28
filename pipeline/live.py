@@ -1,0 +1,111 @@
+"""In-game forecasts. Kalshi keeps trading full-game totals while a game is on, so its prices already include what a player has done, the score, the
+time left and injuries. Runs every five minutes during games (live.yml) and writes live.json to the "live" branch, which the app reads.
+Nothing here touches the pre-game forecasts: those stay locked at kickoff."""
+import json, os, re, sys, datetime as dt
+import numpy as np, pandas as pd
+import sources as S
+from common import key
+from ladders import simulate, quantiles, fit, Negbin, PerCatch, Carries, YARDS
+
+LENGTH = 3.15                                             # hours from the scheduled kickoff to the final whistle, on average (2026)
+STATS = dict(QB=("pass_yds","pass_tds","rush_yds","tds","ints"), RB=("rush_yds","rec_yds","rec","tds"), WR=("rec_yds","rec","rush_yds","tds"), TE=("rec_yds","rec","rush_yds","tds"))
+SURE = .975                                               # a strike this likely has all but happened
+
+STEP = dict(pass_yds=25, rush_yds=10, rec_yds=10, rec=1, tds=1, pass_tds=1, ints=1)
+
+class Ladder:
+    """A stat's full-game total from in-game prices: read straight off the strikes, with no smooth curve forced on it, because late in a game the answer is nearly known.
+    L: [(n, bid, ask)], settled strikes as (n, 1, 1). A quote too wide to trust still caps the chance: nobody pays more than the asking price."""
+    def __init__(self, stat, L):
+        self.yards = stat in YARDS; L = sorted(L); hi, P = 1., []
+        for n, b, a in L:
+            hi = min(hi, a) if a > 0 else hi; P.append((n, min((b+a)/2, hi) if b >= 1 or S.usable(b, a) else None, hi))
+        done = [n for n, p, _ in P if p is not None and p >= SURE]; lo = max(done, default=0); P = [x for x in P if x[0] > lo]
+        x, s, c = [float(lo)], [1.], 1.
+        for k, (n, p, h) in enumerate(P):
+            if p is None:                                 # wide quote: keep it only if its asking price rules something out
+                nxt = next((q for _, q, _ in P[k:] if q is not None), 0.)
+                if h > .9*c or h < nxt: continue
+                p = (h+nxt)/2
+            c = min(c, p); x.append(n-.5 if self.yards else float(n)); s.append(c)
+        self.x, self.S = np.array(x), np.array(s); gap = np.diff(self.x); drop = -np.diff(self.S)
+        self.ok = len(x) > 1 and not ((gap > 2.01*STEP[stat])&(drop > .3)).any()      # a big fall across missing strikes would be guesswork
+        last = self.S[-1]; r = last/max(self.S[-2], 1e-3) if len(x) > 1 else .3; self.r = min(max(r, .05), .75); self.g, self.last = max(gap[-1] if len(gap) else 1., 1.), last
+    def ppf(self, u):
+        s = 1-np.asarray(u, float)                        # find x where the chance of beating it is s
+        if self.yards:
+            y = np.interp(-s, -self.S, self.x) if len(self.x) > 1 else np.full(len(s), self.x[0]); t = s < self.last
+            y[t] = self.x[-1]+self.g*np.log(np.maximum(s[t], 1e-6)/max(self.last, 1e-6))/np.log(self.r); return y
+        y = np.full(len(s), self.x[0])
+        for x, c in zip(self.x[1:], self.S[1:]): y[s < c] = x
+        c, x = self.last, self.x[-1]
+        for _ in range(8): c *= self.r; x += 1; y[s < c] = x
+        return y
+
+def quotes(raw):
+    """-> {(home, player key): {stat: [(n, bid, ask)]}}, open markets and the ones already settled "yes"."""
+    out = {}
+    for s, evs in raw.items():
+        for e in evs:
+            tm = S.split_teams(e.get("event_ticker", ""))
+            if not tm: continue
+            for m in e.get("markets") or []:
+                a = re.match(r"\s*(.+?)\s*:\s*(\d+)\+", m.get("yes_sub_title") or m.get("title") or "")
+                if not a or re.search(r"D/ST|Defense", a.group(1)): continue
+                b, k = S.num(m.get("yes_bid_dollars")), S.num(m.get("yes_ask_dollars"))
+                if m.get("result") == "yes": b = k = 1.
+                elif m.get("status") not in ("active", "open", None) or b is None or k is None or m.get("result"): continue
+                out.setdefault((tm[1], key(a.group(1))), {}).setdefault(S.SERIES[s], []).append((int(a.group(2)), b, k))
+    return out
+
+def left(ko, now): return min(max(1-(pd.Timestamp(now)-pd.Timestamp(ko)).total_seconds()/3600/LENGTH, 0), 1)
+
+def forecast(p, Q, model, now):
+    """One player's in-game forecast, or None when his main stat has no usable price."""
+    pos = p["pos"]; q = {s: d for s, L in Q.items() if s in STATS[pos] and (d := Ladder(s, L)).ok}
+    if {"QB":"pass_yds","RB":"rush_yds"}.get(pos, "rec_yds") not in q: return None
+    m0, us, w = p.get("stats") or {}, model["usage"], left(p["ko"], now); D = dict(q); got = set(D)
+    if not m0: return None
+    if pos != "QB" and "rec_yds" not in D: r = m0.get("rec", 0) or .02; D.setdefault("rec", Negbin(r, us["catch_r"])); D["rec_yds"] = PerCatch(min(max(m0.get("rec_yds", 0)/r, 3), 20), us["catch_shape"])
+    for s in STATS[pos]:                                  # no price: the pre-game expectation still stands
+        if s in D or (s == "ints"): continue
+        m = m0.get(s, 0)
+        if s == "rec": y = D["rec_yds"].ppf((np.arange(400)+.5)/400).mean(); m = m*(y+5)/(m0.get("rec_yds", y)+5); D[s] = Negbin(m, us["catch_r"])      # catches follow the live yards
+        elif s == "rush_yds" and pos != "QB": D[s] = Carries(max(m, .01), us["wr_rush_if_any"])
+        elif s in YARDS: D[s] = fit(s, [(max(2, round(m*.85)), .5, 1)])
+        else: D[s] = fit(s, [(1, 1-np.exp(-max(m, .02)), 1)])
+    D["fum"] = fit("fum", [(1, max(1-np.exp(-m0.get("fum", 0)*w), .0011), 1)])      # only fumbles still to come; ones that happened are in his live score
+    X, means = simulate(pos, D, model, n=8000); means.pop("move", None)
+    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, by=sorted(got))
+
+def build(raw, players, model, now, over=()):
+    Q = quotes(raw); out = {}
+    for p in players:
+        if p["pos"] not in STATS or p.get("final") or not (p["ko"] <= now) or p["team"] in over or (pd.Timestamp(now)-pd.Timestamp(p["ko"])).total_seconds() > 4.75*3600: continue
+        h = p["team"] if p["home"] else p["opp"]; L = Q.get((h, key(p["name"])))
+        r = L and forecast(p, L, model, now)
+        if r: out[p["id"]] = r
+    return out
+
+def plan(kos, finals, now, last_full):
+    """What to do now. kos: {team: kickoff}; finals: teams whose game is over; last_full: time of the last full update.
+    -> (games on now?, run a full update?, wait before looking again: "live" (5 minutes), "hourly" or None when the season is over)"""
+    t = pd.Timestamp; h = lambda a, b: (t(b)-t(a)).total_seconds()/3600
+    on = any(0 <= h(k, now) < LENGTH+1 and tm not in finals for tm, k in kos.items()); nxt = min((h(now, k) for k in kos.values() if k > now), default=None); age = h(last_full, now) if last_full else 99
+    full = age >= .8 or (nxt is not None and nxt < .2 and age > .3)      # hourly, and once more just before a kickoff
+    return on, full, "live" if on or (nxt is not None and nxt < 1) else "hourly"
+
+def main():
+    import state
+    from project import schedule
+    from run import in_season, output
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"); G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); g = G[G.game_type=="REG"].copy(); ko = pd.to_datetime(g.gameday+" "+g.gametime.fillna("13:00")).dt.tz_localize("America/New_York").dt.tz_convert("UTC")
+    sel = in_season(g, ko, pd.Timestamp(now))
+    if not sel: print("Off season."); return
+    season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
+    on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, state.read("site/data/status.json").get("at"))
+    if on:
+        out = build(S.kalshi_raw(), d.get("players", []), json.load(open("data/model.json")), now); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds"); output("push=1")
+    print(dict(games_on=on, full_update=full, next=wait)); output(f"full={int(full)}"); output(f"next={wait}")
+
+if __name__ == "__main__": os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); main()

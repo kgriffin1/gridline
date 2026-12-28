@@ -2,8 +2,8 @@
 import json, os, sys, datetime as dt
 import numpy as np, pandas as pd
 from common import key, team
-from ladders import fit, simulate, quantiles, YARDS, LEVELS, Negbin, Carries, PerCatch
-from usage import catches
+from ladders import fit, blend, simulate, quantiles, YARDS, LEVELS, Negbin, Carries, PerCatch
+from usage import catches, fill
 import gamma_fallback as gf
 
 SKILL = ("QB","RB","WR","TE")
@@ -36,33 +36,28 @@ def base(sched, r, name, pos, tm):
     s = sched.get(tm)
     return s and dict(id=pid(r,name) if pos!="DST" else SL_TEAM.get(tm,tm), name=(r or {}).get("name") or name, pos=pos, team=tm, opp=s["opp"], home=s["home"], ko=s["ko"])
 
-YPC = {"RB":7.4,"WR":12.6,"TE":10.6}; TD_PER_YD = {"QB":1/95,"RB":1/125,"WR":1/165,"TE":1/150}
+YPC = {"RB":7.4,"WR":12.6,"TE":10.6}
 
-def impute(pos, D, model, f=None, pub=None):
-    """A stat with no market comes from a published projection. Only if that is missing too is it estimated here from recent games.
-    Returns the two lists of stats filled in: (published, estimated)."""
-    us = model["usage"]; f = f or us["prior"][pos]; pub = pub or {}; P, E = [], []
+def impute(pos, D, model, f=None, s=None):
+    """A stat with no market is worked out from his other lines where they settle it (catches from receiving yards), and otherwise from a
+    regression on recent usage and Vegas totals. Returns the list of stats filled in."""
+    us = model["usage"]; f = f or us["prior"][pos]; E = []; reg = lambda k: fill(pos, k, f, s, model)
     u = (np.arange(2000)+.5)/2000; mean = {k: float(v.ppf(u).mean()) for k, v in D.items()}
-    pois = lambda m: fit("rec", [(1, 1-np.exp(-max(m, .02)), 1)]); yards = lambda s, m: fit(s, [(max(2, round(m*.85)), .5, 1)])
-    def put(k, own, make):
-        m = pub.get(k); (E if m is None else P).append(k); m = own() if m is None else m; D[k], mean[k] = make(m), m
+    pois = lambda m: fit("rec", [(1, 1-np.exp(-max(m, .02)), 1)]); yards = lambda st, m: fit(st, [(max(2, round(m*.85)), .5, 1)])
+    def put(k, m, d): E.append(k); D[k], mean[k] = d, m
+    if "rush_yds" not in D: m = reg("rush_yds"); put("rush_yds", m, yards("rush_yds", m) if pos == "QB" else Carries(m, us["wr_rush_if_any"]))
     if pos == "QB":
-        if "pass_tds" not in D: put("pass_tds", lambda: mean["pass_yds"]/155, pois)
-        if "rush_yds" not in D: put("rush_yds", lambda: f["rush_yds"], lambda m: yards("rush_yds", m))
-        if "ints" not in D and "ints" in pub: put("ints", None, pois)
+        if "pass_tds" not in D: m = reg("pass_tds"); put("pass_tds", m, pois(m))
     else:
-        if "rush_yds" not in D: put("rush_yds", lambda: f["rush_yds"], lambda m: Carries(m, us["wr_rush_if_any"]))
         if "rec" not in D and "rec_yds" not in D:                                    # backs without a receiving line
-            put("rec", lambda: catches(f, mean["rush_yds"], us), lambda m: Negbin(m, us["catch_r"])); r = max(mean["rec"], .01)
-            put("rec_yds", lambda: r*f["ypc"], lambda m: PerCatch(min(max(m/r, 3), 20), us["catch_shape"]))
-        if "rec_yds" not in D:                                                       # catches have a line, yards don't: his usual yards per catch
-            y = min(max(pub["rec_yds"]/pub["rec"], 3), 20) if pub.get("rec", 0) > .1 and "rec_yds" in pub else None; (E if y is None else P).append("rec_yds")
-            y = y or f["ypc"]; D["rec_yds"] = PerCatch(y, us["catch_shape"]); mean["rec_yds"] = mean["rec"]*y
-        if "rec" not in D: put("rec", lambda: mean["rec_yds"]/YPC[pos], pois)
-    if "tds" not in D: put("tds", lambda: (mean.get("rush_yds", 0)+mean.get("rec_yds", 0))*TD_PER_YD[pos], pois)
-    return P, E
+            r = reg("rec"); y = min(max(reg("rec_yds")/max(r, .05), 3), 20); r = catches(r, f, mean["rush_yds"], us) if "rush_yds" not in E else r
+            put("rec", r, Negbin(r, us["catch_r"])); put("rec_yds", r*y, PerCatch(y, us["catch_shape"]))
+        if "rec_yds" not in D: put("rec_yds", mean["rec"]*f["ypc"], PerCatch(f["ypc"], us["catch_shape"]))      # catches have a line, yards don't: his usual yards per catch
+        if "rec" not in D: m = mean["rec_yds"]/YPC[pos]; put("rec", m, pois(m))
+    if "tds" not in D: m = reg("tds"); put("tds", m, pois(m))
+    return E
 
-def from_props(quotes, roster, sched, model, now, form=None, pub=None):
+def from_props(quotes, roster, sched, model, now, form=None):
     P = {}
     for q in quotes:
         r = roster.find(q["player"], (q["away"], q["home"]))
@@ -78,18 +73,17 @@ def from_props(quotes, roster, sched, model, now, form=None, pub=None):
             if st in ("rec_yds", "rush_yds") and max(x["n"] for x in L) < 5: continue      # "over 0.5 yards" says whether he gets the ball, not how far he goes
             by = {}
             for x in L: by.setdefault(x["n"], []).append(x)
-            an = [(n, float(np.average([x["p"] for x in xs], weights=[x["w"] for x in xs])), sum(x["w"] for x in xs)) for n, xs in by.items()]
-            D[st] = fit(st, an)
+            an = lambda own: [(n, float(np.average([x["p"] for x in o], weights=[x["w"] for x in o])), sum(x["w"] for x in o)) for n, xs in by.items() if (o := [x for x in xs if ("books" not in x) == own])]
+            D[st] = fit(st, blend(an(True), an(False)))
             for n in sorted(by):                              # sportsbook lines shape the forecast but are not listed (PropLine's terms)
                 o = [x for x in by[n] if "books" not in x]
                 if o: props.append([st, n, round(float(np.average([x["p"] for x in o], weights=[x["w"] for x in o]))*100,1), "/".join(sorted({x["book"] for x in o})), o[0]["bid"], o[0]["ask"]])
             if any("books" in x for x in L): books[st] = max(x.get("books", 0) for x in L)
-        b = base(sched, r, nm, pos, tm); pb = dict((pub or {}).get(b["id"]) or {})
-        given, est = impute(pos, D, model, (form or {}).get((key(nm), pos)), pb)
+        b = base(sched, r, nm, pos, tm); est = impute(pos, D, model, (form or {}).get((key(nm), pos)), sched[tm])
         fr = (form or {}).get((key(nm), pos), {})
         if "fum" not in D and "fum" in fr: D.update({"fum": fit("fum", [(1, 1-np.exp(-fr["fum"]), 1)])} if pos == "QB" else {"fum_rate": fr["fum"]})
         X, means = simulate(pos, D, model); mv = means.pop("move", None)
-        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, pub=given, books=books, **({"mv": mv} if mv else {}), car=round(fr.get("fum_n", 0)), stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
+        b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, books=books, **({"mv": mv} if mv else {}), car=round(fr.get("fum_n", 0)), stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
         out.append(b)
     return out

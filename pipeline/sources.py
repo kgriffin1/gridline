@@ -9,7 +9,6 @@ ODDS = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
 MARKETS = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_anytime_td":"tds"}
 NFLVERSE = "https://github.com/nflverse/nflverse-data/releases/download"
 ECR = "https://raw.githubusercontent.com/dynastyprocess/data/master/files/fp_latest_weekly.csv"
-PUBLISHED = "https://raw.githubusercontent.com/Chefrust/draft-assistant-data/main/projections.csv"      # free weekly stat projections, credited on the Method page
 CODES = set("ARI ATL BAL BUF CAR CHI CIN CLE DAL DEN DET GB HOU IND JAX JAC KC LV LAC LAR LA MIA MIN NE NO NYG NYJ PHI PIT SEA SF TB TEN WAS WSH".split())
 
 def get(url, tries=3):

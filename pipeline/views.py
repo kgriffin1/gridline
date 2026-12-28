@@ -38,10 +38,10 @@ def rebuild(season, week, G, W, model, box, dated):
     from project import Roster, schedule, from_props, from_ecr
     raw = f"data/history/{season}/v{week:02d}.json.gz"
     if not os.path.exists(raw): return None
-    H = json.load(gzip.open(raw, "rt")); sched = schedule(G, season, week); R = Roster(W[W.week==week] if (W.week==week).any() else W); f = path(season, week); V = read(f); pub = read(f"data/published/{season}-{week:02d}.json"); form = usage.form(box, season, week, model); n = {}
+    H = json.load(gzip.open(raw, "rt")); sched = schedule(G, season, week); R = Roster(W[W.week==week] if (W.week==week).any() else W); f = path(season, week); V = read(f); form = usage.form(box, season, week, model); n = {}
     for t in sorted({t for v in H.values() for t in v}):
         rows = [dict(away=g.split("@")[0], home=g.split("@")[1], player=p, stat=s, n=k, p=(b+a)/2, w=1/(a-b+.01), bid=b, ask=a, book="Kalshi") for g, v in H.items() for s, p, k, b, a in v.get(t, [])]
-        P = {p["id"]: p for p in from_props(S.centered(rows), R, sched, model, t, form, pub)}; k = len(P); old = [x for x in dated if T(x[0]) <= T(t)]
+        P = {p["id"]: p for p in from_props(S.centered(rows), R, sched, model, t, form)}; k = len(P); old = [x for x in dated if T(x[0]) <= T(t)]
         if old and T(t)-T(old[-1][0]) < pd.Timedelta(days=4):
             e = pd.read_csv(old[-1][1], low_memory=False); e["pos"] = e.page_pos if "page_pos" in e else e.pos
             for p in from_ecr(e, R, sched, model, t): P.setdefault(p["id"], p)

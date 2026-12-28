@@ -37,6 +37,9 @@
   }
   /* Players in the same NFL game are drawn one at a time in a random order. Each row of the Cholesky factor of the
      re-ordered matrix is exactly the conditional normal given everyone already drawn. */
+  /* A player whose game is on. Clock part: points so far, plus the share of his pre-game forecast that is left; what can still go either way shrinks with the
+     square root of the time left. With live odds, q is his full-game total from current prices, trusted more the earlier it is. Weights tested on ten games, week 16 of 2026. */
+  function inGame(L, v, u) { const c = Math.max(L.pts + L.left * L.m0 + Math.sqrt(L.left) * (v - L.m0), L.pts - .5); if (!L.q) return c; const w = .25 + .6 * L.left; return w * Math.max(draw(L.q, u) + (L.d || 0), L.pts - 1) + (1 - w) * c; }
   function simulate(players, C, N, seed, orders = 40) {
     const r = rng(seed), g = gauss(r), out = players.map(() => new Float32Array(N)), games = {};
     players.forEach((p, i) => { if (p.fixed != null) out[i].fill(p.fixed); else (games[[p.team, p.opp].sort().join('@')] ||= []).push(i); });
@@ -52,7 +55,7 @@
         const [ord, L] = sets[Math.floor(r() * sets.length)];
         for (let i = 0; i < n; i++) {
           let z = L[i * n + i] * (e[i] = g()); for (let k = 0; k < i; k++) z += L[i * n + k] * e[k];
-          const p = players[ord[i]], v = draw(p.q, cdf(z)); out[ord[i]][s] = p.live ? p.live.pts + p.live.left * v : v;
+          const p = players[ord[i]], v = draw(p.q, cdf(z)); out[ord[i]][s] = p.live ? inGame(p.live, v, cdf(z)) : v;
         }
       }
     }
@@ -193,6 +196,6 @@
     return [...bad.values()].sort((a, b) => a.t - b.t || b.loss - a.loss);
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { season, decisions, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { inGame, season, decisions, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

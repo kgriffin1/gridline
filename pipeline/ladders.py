@@ -17,6 +17,18 @@ def monotone(anchors):
             c[0] += b[0]; c[1] = (c[1]*c[2]+b[1]*b[2])/(c[2]+b[2]); c[2] += b[2]
     return [(n, min(max(p, .001), .995)) for ns, p, _ in blocks for n in ns]
 
+BOOKS = .5                                                # how far Kalshi's curve moves toward the sportsbooks when the big books are all quoting (study notes in propline.py)
+
+def blend(K, B):
+    """K, B: [(n, chance, weight)] from Kalshi and from the sportsbooks; a book weight of 1 means full coverage. They rarely quote the same number (62.5 against 60 and 70),
+    so averaging line by line would hardly ever mix them. Instead Kalshi's whole curve, which has the shape, is shifted to where the books put the level."""
+    lo = lambda p: np.log(np.clip(p, .003, .997)/(1-np.clip(p, .003, .997))); K, B = sorted(K), sorted(B); x = np.array([a[0] for a in K], float)
+    on = [b for b in B if len(K) and x[0] <= b[0] <= x[-1]]
+    if not on: return K+[(n, p, w*FULL) for n, p, w in B]
+    n, p, w = (np.array(v, float) for v in zip(*on)); own = np.interp(n, x, lo(np.array([a[1] for a in K]))); g = w*p*(1-p)      # lines near even money say the most about the level
+    d = BOOKS*min(1., w.max())*float(((lo(p)-own)*g).sum()/g.sum()); return [(a, float(1/(1+np.exp(-(lo(q)+d)))), v) for a, q, v in K]
+FULL = 30.                                                # weight of a full set of books where Kalshi has nothing to compare with
+
 class Yards:
     def __init__(self, anchors, stat, zero=.02):
         s = monotone(anchors); self.k = TAIL[stat]

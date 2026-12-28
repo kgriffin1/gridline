@@ -13,7 +13,11 @@ A `PROPLINE_KEY` repository secret is optional and blends sportsbook props from 
 
 ## What runs, and when
 
-`.github/workflows/update.yml` runs every hour at :41 from a week before the season opener until the regular season ends. Between commits the live files are kept in GitHub's cache; they are committed once a day and after each kickoff. GitHub switches schedules off after 60 days without commits, so each September open Actions, Update projections, and press Enable workflow. Each run:
+`.github/workflows/live.yml` keeps time. Each run refreshes in-game odds if a game is on, starts `update.yml` when an hour has passed or a kickoff is near, and starts its own successor, which waits in an environment with a wait timer: 4 minutes during games, 55 otherwise. Create both once, under Settings → Environments: `live` with a 4-minute wait timer and `hourly` with 55. Without them, updates fall back to GitHub's own hourly schedule, which often skips runs, and in-game odds refresh only if a run happens to start during a game.
+
+In-game odds go to `live.json` on the `live` branch, which is overwritten each time. Kalshi has no daily request limit; PropLine is only read by full updates, one request per remaining game plus one, so about 400 a day at most against a free limit of 1,000.
+
+`.github/workflows/update.yml` does the full update. Between commits the live files are kept in GitHub's cache; they are committed once a day and after each kickoff. GitHub switches schedules off after 60 days without commits, so each September open Actions, Update projections, and press Enable workflow. Each run:
 
 | Step | Writes |
 |---|---|
@@ -33,7 +37,8 @@ If `ODDS_API_KEY` is set, The Odds API is called only for a game that starts wit
 - `pipeline/gamma_fallback.py`: rankings to a gamma distribution
 - `pipeline/project.py`: weekly projection file, freezing, scratches
 - `pipeline/backfill_kalshi.py`: past Kalshi quotes, one hour before kickoff (Actions → Backfill Kalshi history); `pipeline/build_history.py` turns them into graded forecasts
-- `pipeline/run.py`: the scheduled job
+- `pipeline/run.py`: the full update; `pipeline/live.py`: in-game forecasts and the clock
+- `pipeline/usage.py`: recent usage and the regressions for stats with no market; `pipeline/fit_fill.py` fits them
 - `research/stacked_matchups.py`: the 109-week replay behind the stack results (paths are from the original workspace)
 - `pipeline/fit_models.py`: refits correlations and turnovers; `pipeline/fit_gamma.py` is the script that fitted the fallback (paths are from the original workspace)
 - `site/engine.js`: simulation and lineup search; `site/app.js`: the pages
@@ -45,8 +50,10 @@ Tests: `python tests/test_pipeline.py` and `node tests/engine.test.js`
 - Weeks 5 to 16 of 2026 were converted from [dkori/odds-derived-ff-projections](https://github.com/dkori/odds-derived-ff-projections) (AGPL-3.0). Only its published projection data was used, not its code.
 - Box scores, rosters and schedules: [nflverse](https://github.com/nflverse/nflverse-data). Consensus rankings: FantasyPros via [DynastyProcess](https://github.com/dynastyprocess/data).
 
+- Sportsbook weights were checked against lines saved publicly by [azcal/mbm-nfl](https://github.com/azcal/mbm-nfl) and [dkaps6/imtiredofthis](https://github.com/dkaps6/imtiredofthis). None of that data is in this repository.
+
 ## Known limits
 
 - Raw Kalshi files are saved before they are read, and the job fails visibly if it reads no quotes.
-- A game in progress is approximated as points so far plus a share of the remaining projection.
+- In a game, players without live prices are approximated as points so far plus a share of the remaining projection.
 - Tight end premium, yardage bonuses and individual defensive players aren't modeled.

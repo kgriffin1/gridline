@@ -1,10 +1,10 @@
 name: Update projections
 on:
   schedule:            # :41 lands after inactives come out and before each kickoff
-    - cron: "41 * * 1,9-12 *"      # every hour, September to January; run.py stops by itself outside the regular season
+    - cron: "41 * * 1,9-12 *"      # a backup for live.yml, which keeps better time; run.py stops by itself outside the regular season
   workflow_dispatch:
   push: { branches: [main], paths: ["site/**", "pipeline/**", ".github/**"] }
-permissions: { contents: write, pages: write, id-token: write }
+permissions: { contents: write, pages: write, id-token: write, actions: write }
 concurrency: { group: update, cancel-in-progress: false }
 jobs:
   build:
@@ -41,5 +41,10 @@ jobs:
       - uses: actions/deploy-pages@v4
         if: ${{ !(github.event_name == 'schedule' && steps.run.outputs.skip == '1') }}
         id: d
+      - name: Keep the clock running            # live.yml starts itself again and again; this restarts it if it ever stops
+        if: always() && steps.run.outcome == 'success' && steps.run.outputs.skip != '1'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          n=$(gh run list --workflow live.yml --limit 20 --json status --jq '[.[]|select(.status!="completed")]|length'); [ "$n" -gt 0 ] || gh workflow run live.yml --ref main -f wait=live
       - if: steps.run.outcome == 'failure'
         run: echo "::error::The data step failed. The site still shows the last good projections."; exit 1

@@ -1,0 +1,44 @@
+# Keeps time. GitHub's own timer often skips runs, so each run of this one starts the next, after waiting in an "environment" that has a wait timer
+# (Settings > Environments: "live" with 4 minutes, "hourly" with 55). Waiting uses no machine. Every run: refresh in-game odds if a game is on, and start a full update when one is due.
+# If the environments don't exist yet, it can't wait there, so during games it stays on one machine and refreshes every five minutes instead.
+name: Live odds and clock
+on:
+  workflow_dispatch:
+    inputs: { wait: { description: "Which timer to wait on: live or hourly", type: choice, options: [live, hourly], default: live } }
+permissions: { contents: write, actions: write }
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    environment: { name: "${{ inputs.wait }}" }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - name: Did the timer work?
+        id: t
+        run: |
+          made=$(date -d "$(gh api repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID --jq .created_at)" +%s); waited=$(( $(date +%s) - made )); echo "Waited $waited seconds"
+          [ $waited -ge 150 ] && echo "timer=1" >> $GITHUB_OUTPUT || { echo "timer=0" >> $GITHUB_OUTPUT; echo "::notice::No wait timer on the '${{ inputs.wait }}' environment yet, so runs can't chain."; }
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with: { path: state, key: "state-none-${{ github.run_id }}", restore-keys: "state-" }
+      - name: Refresh
+        id: r
+        run: |
+          push() { [ -f live.json ] || return 0; rm -rf /tmp/l; mkdir /tmp/l; cp live.json /tmp/l/; ( cd /tmp/l; git init -q -b live; git add live.json; git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Live odds $(date -u +%FT%RZ)"; git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" live ); }
+          python pipeline/live.py; push; cp $GITHUB_OUTPUT /tmp/first
+          if [ "${{ steps.t.outputs.timer }}" = 0 ] && grep -q "^push=1" /tmp/first; then      # no timer: stay and repeat while games are on
+            for i in $(seq 1 60); do sleep 285; rm -f live.json; GITHUB_OUTPUT=/tmp/o python pipeline/live.py > /tmp/log || continue; tail -2 /tmp/log; [ -f live.json ] || break; push; done
+          fi
+      - name: Start a full update when due
+        if: steps.r.outputs.full == '1'
+        run: gh workflow run update.yml --ref main
+      - name: Start the next one
+        if: always() && steps.t.outputs.timer == '1'
+        run: |
+          n="${{ steps.r.outputs.next }}"; [ "${{ steps.r.outcome }}" = success ] && [ -z "$n" ] && exit 0      # season over
+          others=$(gh run list --workflow live.yml --limit 20 --json databaseId,status --jq "[.[]|select(.status!=\"completed\" and .databaseId!=$GITHUB_RUN_ID)]|length")
+          [ "$others" -gt 0 ] || gh workflow run live.yml --ref main -f wait=${n:-hourly}

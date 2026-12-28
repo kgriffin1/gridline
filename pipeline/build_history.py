@@ -7,17 +7,17 @@ import sources as S
 import usage
 from project import Roster, schedule, from_props, SL_TEAM
 
-VERSION = 6                                               # raise it to rebuild every past week with the current method
+VERSION = 7                                               # raise it to rebuild every past week with the current method
 
 def rebuild(season, week, G, W, model, box=None):
     path, hist = f"data/projections/{season}-{week:02d}.json", f"data/history/{season}/w{week:02d}.json"
     if not os.path.exists(hist) or not os.path.exists(path): return None
-    pub = f"data/published/{season}-{week:02d}.json"; d = json.load(open(path)); H = json.load(open(hist)); size = sum(map(len, H.values()))
+    d = json.load(open(path)); H = json.load(open(hist)); size = sum(map(len, H.values()))
     if d.get("hist") == size and d.get("ver") == VERSION: return None   # nothing new since the last rebuild
     sched = schedule(G, season, week); R = Roster(W[W.week==week]); rows = []
     for gid, L in H.items():
         a, h = gid.split("@"); rows += [dict(away=a, home=h, player=p, stat=s, n=n, p=(b+k)/2, w=1/(k-b+.01), bid=b, ask=k, book="Kalshi") for s, p, n, b, k in L]
-    K = from_props(S.centered(rows), R, sched, model, "", usage.form(box, season, week, model) if box is not None else None, json.load(open(pub)) if os.path.exists(pub) else None)
+    K = from_props(S.centered(rows), R, sched, model, "", usage.form(box, season, week, model) if box is not None else None)
     for p in K: p["asof"] = (pd.Timestamp(p["ko"])-pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H:%MZ"); p.pop("props"); p["final"] = sched[p["team"]]["final"]
     F = {p["id"]: p for p in d.get("fanduel", [])+[p for p in d["players"] if p["book"]=="FanDuel"]}; old = {p["id"]: p for p in d["players"] if p["src"]=="gamma"}
     blend = {**old, **F, **{p["id"]: p for p in K}}

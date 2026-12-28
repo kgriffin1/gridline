@@ -63,7 +63,12 @@ console.log('ok');
 
 // 7. nothing left to decide: every spot kicked off, or an open spot with nobody to fill it
 { const Q = Array.from({ length: 101 }, (_, i) => i * 3), mk = (pos, team, o = {}) => ({ name: pos + team, pos, team, opp: 'Z' + team, slot: 1, q: Q, mean: 15, med: 15, ...o }), done = (pos, v) => mk(pos, 'D' + v, { fixed: v, mean: v, started: true });
-  const pl = [done('QB', 20), done('WR', 9), mk('WR', 'L', { live: { pts: 5, left: .5 }, started: true }), done('RB', 14), mk('QB', 'O'), mk('WR', 'P')], base = { players: pl, C, opponents: [[4, 5]], N: 4000 };
+  const pl = [done('QB', 20), done('WR', 9), mk('WR', 'L', { live: { pts: 5, left: .5, m0: 15 }, started: true }), done('RB', 14), mk('QB', 'O'), mk('WR', 'P')], base = { players: pl, C, opponents: [[4, 5]], N: 4000 };
   const a = E.solve({ ...base, slots: [], locked: [0, 1], cand: [], current: [0, 1], fa: [] }); assert(Math.abs(a.best.p - a.current.p) < 1e-9 && a.best.p > .3 && a.best.p < .9 && a.mine.every(x => x === 29) && !a.why.length && !a.waivers.length);
   const b = E.solve({ ...base, slots: ['RB'], locked: [0, 2], cand: [], current: [0, 2], fa: [] }); assert(b.best.p === b.current.p && b.best.p > 0);
   const c = E.solve({ ...base, players: [...pl, mk('RB', 'F')], slots: ['RB'], locked: [0, 2], cand: [], current: [0, 2], fa: [6] }); assert(c.waivers.length === 1 && c.waivers[0].gain > .05); console.log('nothing left to decide ok'); }
+
+// 8. games in progress
+{ const f = E.inGame, L = { pts: 10, left: .5, m0: 12 }, Q = Array.from({ length: 101 }, (_, i) => 100 + i), avg = L => { let t = 0; for (let i = 0; i < 1000; i++) t += f(L, 24 * (i + .5) / 1000, (i + .5) / 1000); return t / 1000; };
+  assert(Math.abs(f(L, 12, .5) - 16) < 1e-9 && Math.abs(f(L, 24, .99) - (16 + 12 * Math.SQRT1_2)) < 1e-9 && f(L, 0, .01) === 9.5); // half his forecast is left, 71% of its spread, and points don't come off the board
+  assert(f({ ...L, left: 0 }, 24, .9) === 10 && Math.abs(avg({ ...L, q: Q }) - (.55 * 15 + .45 * avg(L))) < .05 && Math.abs(avg({ ...L, q: Q, d: 1 }) - avg({ ...L, q: Q }) - .55) < .03); console.log('in-game ok'); }
