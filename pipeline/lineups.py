@@ -1,7 +1,7 @@
 """Collects what the lineup test needs (site/data/lineups.json, made by pipeline/lineups.js): Sleeper's own weekly projections, and the regular season of a random sample of Megalabowl leagues,
 an ordinary 12-team format the Fantasy Footballers run on Sleeper. Their public standings name the teams but not the leagues, so a random sample of teams is looked up through Sleeper's documented API,
-and only the contest league is kept. What is stored: player lists, starters and scores, with no league, team or owner. Sleeper asks for fewer than 1,000 calls a minute; this makes about 300.
-python pipeline/lineups.py 2026 1-14 150 out.json.gz"""
+and only the contest league is kept. What is stored: player lists, starters and scores, with no league, team or owner. Sleeper asks for fewer than 1,000 calls a minute; this makes about 400.
+python pipeline/lineups.py 2026 1-14 1000 out.json.gz"""
 import collections, gzip, json, random, re, sys, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 import sources as S
@@ -24,7 +24,7 @@ def leagues(season, n, seed=16):
     def one(u):
         try: i = (js("v1/user/"+urllib.parse.quote(json.loads(f'"{u}"'), safe="")) or {}).get("user_id"); return [l for l in js(f"v1/user/{i}/leagues/nfl/{season}") if re.search("mega ?la ?bowl", l["name"], re.I)] if i else []
         except Exception as e: print("a lookup failed:", type(e).__name__, getattr(e, "code", "")); return []
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(6) as ex:
         for k in range(0, len(names), 40):
             for L in ex.map(one, names[k:k+40]): miss += not L; found.update({l["league_id"]: l for l in L})
             if len(found) >= n or k > 3*n: break
@@ -35,7 +35,7 @@ def collect(season, weeks, n):
     def one(l):
         try: return [[dict(p=t.get("players") or [], s=t.get("starters") or [], pts=t.get("custom_points") or t.get("points") or 0, pp=t.get("players_points") or {}, m=t.get("matchup_id")) for t in js(f"v1/league/{l['league_id']}/matchups/{w}")] for w in weeks]
         except Exception as e: print("a league failed:", type(e).__name__, getattr(e, "code", "")); return None
-    with ThreadPoolExecutor(4) as ex: L = [x for x in ex.map(one, A) if x]
+    with ThreadPoolExecutor(6) as ex: L = [x for x in ex.map(one, A) if x]
     return dict(season=season, weeks=weeks, slots=A[0]["roster_positions"], scoring=A[0]["scoring_settings"], leagues=L, proj={w: board(season, w) for w in weeks})
 
 if __name__ == "__main__":

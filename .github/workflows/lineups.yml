@@ -1,13 +1,13 @@
 name: Lineup test
 on:
   workflow_dispatch:
-    inputs: { weeks: { description: "Regular-season weeks", default: "1-14" }, leagues: { description: "How many public leagues", default: "150" }, save: { description: "Publish the result", type: boolean, default: false } }
+    inputs: { weeks: { description: "Regular-season weeks", default: "1-14" }, leagues: { description: "How many public leagues", default: "1000" }, save: { description: "Publish the result", type: boolean, default: false } }
 permissions: { contents: write }
 concurrency: { group: lineups, cancel-in-progress: false }
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
