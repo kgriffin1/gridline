@@ -38,8 +38,9 @@
   /* Players in the same NFL game are drawn one at a time in a random order. Each row of the Cholesky factor of the
      re-ordered matrix is exactly the conditional normal given everyone already drawn. */
   /* A player whose game is on. Clock part: points so far, plus the share of his pre-game forecast that is left; what can still go either way shrinks with the
-     square root of the time left. With live odds, q is his full-game total from current prices, trusted more the earlier it is. Weights tested on ten games, week 16 of 2026. */
-  function inGame(L, v, u) { const c = Math.max(L.pts + L.left * L.m0 + Math.sqrt(L.left) * (v - L.m0), L.pts - .5); if (!L.q) return c; const w = .25 + .6 * L.left; return w * Math.max(draw(L.q, u) + (L.d || 0), L.pts - 1) + (1 - w) * c; }
+     square root of the time left. With live odds, q is his full-game total from current prices, trusted more the earlier it is. Weights tested on ten games, week 16 of 2026.
+     He can't end below low, which is his score now unless given: in those games 98% of players finished at or above it. s0: points a defense is given at kickoff and loses as the other team scores. */
+  function inGame(L, v, u) { const low = L.low ?? L.pts, c = Math.max(L.pts + L.left * (L.m0 - (L.s0 || 0)) + Math.sqrt(L.left) * (v - L.m0), low); if (!L.q) return c; const w = .25 + .6 * L.left; return w * Math.max(draw(L.q, u) + (L.d || 0), low) + (1 - w) * c; }
   function simulate(players, C, N, seed, orders = 40) {
     const r = rng(seed), g = gauss(r), out = players.map(() => new Float32Array(N)), games = {};
     players.forEach((p, i) => { if (p.fixed != null) out[i].fill(p.fixed); else (games[[p.team, p.opp].sort().join('@')] ||= []).push(i); });

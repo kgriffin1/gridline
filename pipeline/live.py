@@ -58,6 +58,14 @@ def quotes(raw):
                 out.setdefault((tm[1], key(a.group(1))), {}).setdefault(S.SERIES[s], []).append((int(a.group(2)), b, k))
     return out
 
+def shown(pos, Q):
+    """The prices themselves, for his page: {stat: [the highest line already reached, [[line, bid, ask, 1 if the quote is tight enough to use], ...]]}"""
+    out = {}
+    for s in STATS[pos]:
+        L = sorted(Q.get(s, [])); hit = max((n for n, b, _ in L if b >= 1), default=0); L = [[n, round(b, 2), round(k, 2), int(S.usable(b, k))] for n, b, k in L if n > hit and 0 < k and b < 1]
+        if hit or L: out[s] = [hit, L]
+    return out
+
 def left(ko, now): return min(max(1-(pd.Timestamp(now)-pd.Timestamp(ko)).total_seconds()/3600/LENGTH, 0), 1)
 
 def forecast(p, Q, model, now):
@@ -84,7 +92,7 @@ def build(raw, players, model, now, over=()):
         if p["pos"] not in STATS or p.get("final") or not (p["ko"] <= now) or p["team"] in over or (pd.Timestamp(now)-pd.Timestamp(p["ko"])).total_seconds() > 4.75*3600: continue
         h = p["team"] if p["home"] else p["opp"]; L = Q.get((h, key(p["name"])))
         r = L and forecast(p, L, model, now)
-        if r: out[p["id"]] = r
+        if r: out[p["id"]] = dict(r, l=shown(p["pos"], L))
     return out
 
 def plan(kos, finals, now, last_full):
