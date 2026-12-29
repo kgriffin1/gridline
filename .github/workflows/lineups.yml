@@ -1,7 +1,7 @@
 name: Lineup test
 on:
   workflow_dispatch:
-    inputs: { weeks: { description: "Regular-season weeks", default: "1-14" }, leagues: { description: "How many public leagues", default: "1000" }, save: { description: "Publish the result", type: boolean, default: false } }
+    inputs: { weeks: { description: "Regular-season weeks", default: "1-14" }, leagues: { description: "How many public leagues", default: "200" }, save: { description: "Publish the result", type: boolean, default: false } }
 permissions: { contents: write }
 concurrency: { group: lineups, cancel-in-progress: false }
 jobs:

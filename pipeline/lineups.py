@@ -1,7 +1,7 @@
 """Collects what the lineup test needs (site/data/lineups.json, made by pipeline/lineups.js): Sleeper's own weekly projections, and the regular season of a random sample of Megalabowl leagues,
 an ordinary 12-team format the Fantasy Footballers run on Sleeper. Their public standings name the teams but not the leagues, so a random sample of teams is looked up through Sleeper's documented API,
 and only the contest league is kept. What is stored: player lists, starters and scores, with no league, team or owner. Sleeper asks for fewer than 1,000 calls a minute; this makes about 400.
-python pipeline/lineups.py 2026 1-14 1000 out.json.gz"""
+python pipeline/lineups.py 2026 1-14 200 out.json.gz"""
 import collections, gzip, json, random, re, sys, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 import sources as S
@@ -31,7 +31,7 @@ def leagues(season, n, seed=16):
     print(len(names), "teams listed;", len(found), "leagues found;", miss, "lookups without one"); return list(found.values())[:n]
 
 def collect(season, weeks, n):
-    A = leagues(season, n); kind = lambda l: json.dumps([l["roster_positions"], {k: v for k, v in sorted(l["scoring_settings"].items()) if v}, l["total_rosters"]]); top = collections.Counter(map(kind, A)).most_common(3); print("formats:", [c for _, c in top]); A = [l for l in A if kind(l) == top[0][0]]
+    A = leagues(season, n); kind = lambda l: json.dumps([l["roster_positions"], {k: v for k, v in sorted(l["scoring_settings"].items()) if v}, l["total_rosters"]]); top = collections.Counter(map(kind, A)).most_common(3); print("formats:", [c for _, c in top], "with an earlier season:", sum(bool(l.get("previous_league_id") and l["previous_league_id"] != "0") for l in A)); A = [l for l in A if kind(l) == top[0][0]]
     def one(l):
         try: return [[dict(p=t.get("players") or [], s=t.get("starters") or [], pts=t.get("custom_points") or t.get("points") or 0, pp=t.get("players_points") or {}, m=t.get("matchup_id")) for t in js(f"v1/league/{l['league_id']}/matchups/{w}")] for w in weeks]
         except Exception as e: print("a league failed:", type(e).__name__, getattr(e, "code", "")); return None
