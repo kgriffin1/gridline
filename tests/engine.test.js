@@ -1,5 +1,6 @@
 const fs = require('fs'), E = require('../site/engine.js'), assert = require('assert'); const P = __dirname + '/../';
-const cur = JSON.parse(fs.readFileSync(P + 'site/data/current.json')), M = JSON.parse(fs.readFileSync(P + 'site/data/model.json')), C = M.cross;
+// a finished week, so these checks don't change when the app moves to the next one
+const cur = JSON.parse(fs.readFileSync(P + 'data/projections/2026-16.json')), M = JSON.parse(fs.readFileSync(P + 'site/data/model.json')), C = M.cross;
 const pick = (d) => d.players.map(p => ({ ...p, q: p.q.half || p.q.p4 || p.q.all, mean: p.m.half ?? p.m.p4 ?? p.m.all }));
 const pl = pick(cur), N = 40000, g = (t, pos, sl) => pl.find(p => p.team === t && p.pos === pos && p.slot === sl);
 const corr = (a, b) => { const r = x => { const o = [...x.keys()].sort((i, j) => x[i] - x[j]), k = new Float64Array(x.length); o.forEach((i, j) => k[i] = j); return k; }; a = r(a); b = r(b); const m = (a.length - 1) / 2; let s = 0, v = 0; for (let i = 0; i < a.length; i++) { s += (a[i] - m) * (b[i] - m); v += (a[i] - m) ** 2; } return s / v; };
