@@ -13,11 +13,21 @@ SURE = .975                                               # a strike this likely
 
 STEP = dict(pass_yds=25, rush_yds=10, rec_yds=10, rec=1, tds=1, pass_tds=1, ints=1)
 
+def trim(L):
+    """[(line, bid, ask)] -> [(line, bid, ask, chance)], keeping only the highest line nobody offers below 100 and the lowest line nobody bids on. The ones beyond them
+    (110+, 120+ ... at 0/1 when a player has 30 yards) add no information, but their midpoints would leave a long thin tail. chance is None for an ordinary quote; the two kept
+    lines get the rate at which such lines have hit (376,000 in-game quotes, 88 games, weeks 11-16 of 2026), because their midpoints are far off: 0/1 hit 0.07%, 0/20 hit 1%."""
+    L = sorted(q for q in L if q[1] >= .05 or 0 < q[2] < 1)                                   # nobody on either side: says nothing
+    top = max((n for n, b, k in L if k >= 1), default=None); L = [q for q in L if top is None or q[0] >= top]
+    end = min((n for n, b, k in L if b <= 0), default=None); L = [q for q in L if end is None or q[0] <= end]
+    p = lambda b, k: (.001 if k < .015 else .005 if k < .055 else .01) if b <= 0 else (.999 if b >= .945 else .99) if k >= 1 and b < 1 else None
+    return [(n, b, k, p(b, k)) for n, b, k in L]
+
 class Ladder:
     """A stat's full-game total from in-game prices: read straight off the strikes, with no smooth curve forced on it, because late in a game the answer is nearly known.
-    L: [(n, bid, ask)], settled strikes as (n, 1, 1). A quote too wide to trust still caps the chance: nobody pays more than the asking price."""
+    L: [(n, bid, ask)], settled strikes as (n, 1, 1); trimmed first. A quote too wide to trust still caps the chance: nobody pays more than the asking price."""
     def __init__(self, stat, L):
-        self.yards = stat in YARDS; L = sorted(L); hi, P = 1., []
+        self.yards = stat in YARDS; L = [(n, b, k) if p is None else (n, p, p) for n, b, k, p in trim(L)]; hi, P = 1., []
         for n, b, a in L:
             hi = min(hi, a) if a > 0 else hi; P.append((n, min((b+a)/2, hi) if b >= 1 or S.usable(b, a) else None, hi))
         done = [n for n, p, _ in P if p is not None and p >= SURE]; lo = max(done, default=0); P = [x for x in P if x[0] > lo]
@@ -59,10 +69,10 @@ def quotes(raw):
     return out
 
 def shown(pos, Q):
-    """The prices themselves, for his page: {stat: [the highest line already reached, [[line, bid, ask, 1 if the quote is tight enough to use], ...]]}"""
+    """The prices themselves, for his page: {stat: [the highest line already reached, [[line, bid, ask, the chance we read from it, or 0 if the quote is too wide], ...]]}, trimmed as above"""
     out = {}
     for s in STATS[pos]:
-        L = sorted(Q.get(s, [])); hit = max((n for n, b, _ in L if b >= 1), default=0); L = [[n, round(b, 2), round(k, 2), int(S.usable(b, k))] for n, b, k in L if n > hit and 0 < k and b < 1]
+        L = trim(Q.get(s, [])); hit = max((n for n, b, *_ in L if b >= 1), default=0); L = [[n, round(b, 2), round(k, 2), p or (round((b+k)/2, 3) if S.usable(b, k) else 0)] for n, b, k, p in L if n > hit and b < 1]
         if hit or L: out[s] = [hit, L]
     return out
 
