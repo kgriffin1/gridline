@@ -1,32 +1,33 @@
-/* What following the app is worth in wins, against starting whoever the platform projects highest. Reads what lineups.py collected and writes totals only.
-   Both sides know who ends up inactive, so neither gains from late scratches.
-   node pipeline/lineups.js in.json.gz site/data/lineups.json */
-const fs = require('fs'), zlib = require('zlib'), E = require('../site/engine.js'), [, , IN, OUT] = process.argv;
-const X = JSON.parse(zlib.gunzipSync(fs.readFileSync(IN))), HX = JSON.parse(fs.readFileSync('site/data/weeks.json')), C = JSON.parse(fs.readFileSync('site/data/model.json')).cross, GAMES = 14;
-const avg = a => a.reduce((x, y) => x + y, 0) / a.length, SL = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'FLEX'];
-function players(w, f) { // f: which saved format, and the platform's name for it
-  const KO = HX.ko[w], V = Object.entries(HX.vw?.[w] || {}).map(([t, x]) => [Date.parse(t), x]).sort((a, b) => a[0] - b[0]), P = {}, pr = X.proj[w], st = X.stat[w], W = [], T = [...new Set(Object.values(KO).map(Date.parse))].sort((a, b) => a - b);
-  T.forEach(k => { if (!W.length || k - W[W.length - 1] > 36e5) W.push(k); });
-  for (const i of new Set([...Object.keys(HX.wk[w]), ...Object.keys(pr), ...Object.keys(st)])) { const h = HX.wk[w][i], n = HX.pl[i]; if (!n || !['QB', 'RB', 'WR', 'TE'].includes(n[1])) continue; const j = n[1] === 'QB' ? 0 : f.ix, on = !!(h ? h[3] : (st[i] || {}).gp);
-    P[i] = { id: i, pos: n[1], has: !!h, team: h && h[0], opp: h && h[1], slot: h && h[2], ko: h ? Date.parse(KO[h[0]]) : null, played: on, mean: on && h ? h[4][j] : 0, sd: on && h ? h[5][j] : 0, pts: (st[i] || {})[f.key] || 0, plat: on ? (pr[i] || {})[f.key] || 0 : 0, vw: h ? V.filter(v => v[1][i]).map(([t, x]) => [t, x[i][0] + (n[1] === 'QB' ? 0 : x[i][1] * f.step), x[i][2] * (h[5][j] / (h[5][n[1] === 'QB' ? 0 : 1] || 1))]) : [] }; }
+/* What following the app is worth in wins, against starting whoever Sleeper projects highest. Reads what lineups.py collected and writes totals only. The same test as the app runs on the selected
+   league (rivals in app.js): same roster, the league's own scoring and spots, against what the opponent really started. Both sides know who ends up inactive, so neither gains from late scratches.
+   node pipeline/lineups.js in.json.gz [site/data/lineups.json] */
+const fs = require('fs'), path = require('path'), zlib = require('zlib'), E = require('../site/engine.js'), [, , IN, OUT] = process.argv, SITE = path.join(__dirname, '../site/');
+const read = f => JSON.parse(fs.readFileSync(SITE + 'data/' + f)), HX = read('weeks.json'), C = read('model.json').cross, avg = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+/* The app's own scoring rules, taken from its source so the two can't drift apart */
+const src = fs.readFileSync(SITE + 'app.js', 'utf8'), cut = src.slice(src.indexOf('const REC = {'), src.indexOf('function shift(')), { rules, mix, delta } = new Function(cut.replace(/^(let RS = |const cur = ).*$/gm, '') + '\nreturn { rules, mix, delta };')();
+const FI = { QB: ['p4', 'p6'], K: ['all'], DST: ['all'] }, SKILL = ['std', 'half', 'ppr'];
+function players(w, s) { // as past() in app.js
+  const KO = HX.ko[w], V = Object.entries(HX.vw?.[w] || {}).map(([t, x]) => [Date.parse(t), x]).sort((a, b) => a[0] - b[0]), P = {}, W = []; [...new Set(Object.values(KO).map(Date.parse))].sort((a, b) => a - b).forEach(k => { if (!W.length || k - W[W.length - 1] > 36e5) W.push(k); });
+  for (const i in HX.pl) { const pos = HX.pl[i][1] === 'DEF' ? 'DST' : HX.pl[i][1], h = HX.wk[w][i], o = P[i] = { id: i, pos, mean: 0, sd: 0, pts: 0, has: !!h, played: !!(h && h[3]), ko: null, vw: [] }; if (!h) continue; Object.assign(o, { team: h[0], opp: h[1], slot: h[2], ko: Date.parse(KO[h[0]]) || null });
+    const F = FI[pos] || SKILL, of = L => mix(Object.fromEntries(F.map((k, j) => [k, L[j]])), pos, s) ?? 0, ms = Object.fromEntries(F.map((k, j) => [k, h[4][j]])), y = h[8], skill = pos !== 'K' && pos !== 'DST', d = skill ? delta({ pos, m: ms, stats: { ints: h[6] ?? undefined, fum: h[7] ?? undefined, ...(y ? { pass_yds: y[0], rush_yds: y[1], rec_yds: y[2], tds: y[3] } : {}) } }, s) : 0, step = pos === 'QB' ? (s.pt - 4) / 2 : skill ? 2 * s.by[pos] - 1 : 0, sd = of(h[5]); if (h[3]) { o.mean = of(h[4]) + d; o.sd = sd; }
+    o.vw = V.filter(([, x]) => x[i]).map(([t, x]) => [t, x[i][0] + x[i][1] * step + d, x[i][2] * (sd / (h[5][FI[pos] ? 0 : 1] || 1))]); }
   return { P, W };
 }
+const points = (t, sc, pos) => { let v = 0; for (const n in t) if (sc[n]) v += t[n] * sc[n]; if (!v && (pos === 'K' || pos === 'DST')) v = t.pts_half_ppr || t.pts_std || 0; return Math.max(0, v); };
 /* The app's own win chance for a lineup, from each player's forecast at his kickoff */
-function chance(a, b, P) { const L = [...a.map(i => [P[i], 1]), ...b.map(i => [P[i], -1])]; let m = 0, v = 0; L.forEach(([p, s], i) => { m += s * p.mean; v += p.sd * p.sd; for (let j = 0; j < i; j++) { const [q, u] = L[j]; if (p.team && (q.team === p.team || q.team === p.opp)) v += 2 * s * u * p.sd * q.sd * E.rho(p, q, C); } }); return v > 0 ? E.cdf(m / Math.sqrt(v)) : .5; }
-function replay(slots, f, deep = 99) {
-  const R = [], miss = [[], [], []];
-  for (const w of X.weeks) {
-    if (!HX.wk[w]) continue; const { P, W } = players(w, f); Object.values(P).forEach(p => { if (p.has && p.played && p.plat >= 5 && p.mean >= 5) { miss[0].push(Math.abs(p.pts - p.plat)); miss[1].push(Math.abs(p.pts - p.mean)); miss[2].push(p.pts - p.plat); } });
-    X.leagues.forEach((L, l) => { const T = L[X.weeks.indexOf(w)]; if (!T) return; const best = T.map(t => { t.ids = t.p.filter(i => P[i] && P[i].played).sort((a, b) => P[b].plat + P[b].mean - P[a].plat - P[a].mean).slice(0, deep); return E.top(t.ids.filter(i => P[i].plat > 0), slots, i => P[i].pos, i => P[i].plat); }), val = Object.fromEntries(Object.values(P).map(p => [p.id, p.plat])), sc = ids => ids.reduce((a, i) => a + P[i].pts, 0), win = (a, b) => a > b ? 1 : a === b ? .5 : 0;
-      T.forEach((t, k) => { const o = T.findIndex((u, j) => j !== k && u.m != null && u.m === t.m); if (o < 0 || best[k].length < slots.length || best[o].length < slots.length) return; const g = { slots, ids: t.ids, opp: best[o], val }, a = E.follow(g, W, P, C, 'ps'), b = E.follow(g, W, P, C, 'av'), y = sc(best[o]), z = sc(best[k]);
-        R.push({ w, l, c: chance(a, best[o], P) - chance(best[k], best[o], P), a: win(sc(a), y), b: win(sc(b), y), z: win(z, y), pa: sc(a) - z, pb: sc(b) - z, n: a.filter(i => !best[k].includes(i)).length, short: slots.length - a.length, nof: best[k].filter(i => !P[i].has).length }); }); });
-  }
-  const est = k => E.weekly(R.map(r => [r.w, k(r)]));
-  const r3 = x => x == null ? null : +x.toFixed(3), sea = e => [e.m, e.lo, e.hi].map(x => x == null ? null : r3(x * GAMES)), A = est(r => r.a - r.z), B = est(r => r.b - r.z), PA = est(r => r.pa), PB = est(r => r.pb);
-  return { n: R.length, weeks: A.wk.length, wins: sea(A), avg: sea(B), pts: [PA.m, PA.lo, PA.hi].map(r3), ptsAvg: [PB.m, PB.lo, PB.hi].map(r3), claim: r3(avg(R.map(r => r.c)) * GAMES), tried: X.leagues.reduce((n, L) => n + L.reduce((k, T) => k + T.filter(t => t.m != null).length, 0), 0), swaps: r3(avg(R.map(r => r.n))), same: r3(avg(R.map(r => r.n ? 0 : 1))), byWeek: A.wk.map(x => r3(x * GAMES)), base: r3(avg(R.map(r => r.z))), short: r3(avg(R.map(r => r.short))), nof: r3(avg(R.map(r => r.nof))), miss: miss.map(m => r3(avg(m))), players: miss[0].length };
+function chance(a, b, P) { const L = [...a.map(i => [P[i], 1]), ...b.map(i => [P[i], -1])]; let m = 0, v = 0; L.forEach(([p, s], i) => { m += s * p.mean; v += p.sd * p.sd; for (let j = 0; j < i; j++) { const [q, u] = L[j]; if (p.team && p.sd && q.sd && (q.team === p.team || q.team === p.opp)) v += 2 * s * u * p.sd * q.sd * E.rho(p, q, C); } }); return v > 0 ? E.cdf(m / Math.sqrt(v)) : .5; }
+function replay(X) {
+  const s = rules(X.scoring), slots = X.slots.filter(k => E.FLEX[k]), R = [], win = (a, b) => a > b ? 1 : a === b ? .5 : 0; let off = 0, seen = 0;
+  X.weeks.forEach((w, n) => { if (!HX.wk[w]) return; const { P, W } = players(w, s), val = {}; for (const i in X.proj[w]) if (P[i]) val[i] = points(X.proj[w][i], X.scoring, P[i].pos);
+    X.leagues.forEach((L, l) => { const T = L[n] || []; T.forEach(t => { for (const i in t.pp) if (P[i]) P[i].pts = t.pp[i]; });
+      for (const t of T) { const o = t.m != null && T.find(u => u !== t && u.m === t.m); if (!o) continue; const sum = ids => ids.reduce((a, i) => a + P[i].pts, 0), on = x => x.s.filter(i => P[i]), ids = t.p.filter(i => P[i] && (P[i].has ? P[i].played : val[i] > 0)), pl = E.top(ids.filter(i => val[i] > 0), slots, i => P[i].pos, i => val[i]);
+        const gl = E.follow({ slots, ids, opp: on(o), val }, W, P, C), av = E.follow({ slots, ids, opp: on(o), val }, W, P, C, 'av'), a = sum(gl), b = sum(pl); seen++; if (Math.abs(sum(on(t)) - t.pts) > .05) off++;
+        R.push({ w, l, a: win(a, o.pts), b: win(b, o.pts), c: win(t.pts, o.pts), v: win(sum(av), o.pts), pa: a - b, pv: sum(av) - b, pc: a - t.pts, claim: chance(gl, on(o), P) - chance(pl, on(o), P), n: gl.filter(i => !pl.includes(i)).length, short: slots.length - gl.length, shp: slots.length - pl.length }); } }); });
+  const G = 14, r3 = x => x == null ? null : +x.toFixed(3), est = (f, k = 1) => { const e = E.weekly(R.map(r => [r.w, f(r)])); return [e.m, e.lo, e.hi].map(x => x == null ? null : r3(x * k)); };
+  return { games: G, n: R.length, wins: est(r => r.a - r.b, G), pts: est(r => r.pa), avgWins: est(r => r.v - r.b, G), avgPts: est(r => r.pv), overStarted: est(r => r.a - r.c, G), sleeperOverStarted: est(r => r.b - r.c, G), ptsOverStarted: est(r => r.pc), claim: r3(avg(R.map(r => r.claim)) * G), same: r3(avg(R.map(r => r.n ? 0 : 1))), swaps: r3(avg(R.map(r => r.n))), short: r3(avg(R.map(r => r.short))), shortSleeper: r3(avg(R.map(r => r.shp))), scoreOff: r3(off / seen), byWeek: E.weekly(R.map(r => [r.w, r.a - r.b])).wk.map(x => r3(x * G)) };
 }
 if (require.main === module) {
-  const half = { key: 'pts_half_ppr', ix: 1, step: 0 }, ppr = { key: 'pts_ppr', ix: 2, step: 1 }, rows = [['Half PPR, 2 flex', SL, half], ['Full PPR, 2 flex', SL, ppr], ['Half PPR, 1 flex', SL.slice(0, 7), half], ['Half PPR, superflex', [...SL, 'SUPER_FLEX'], half]].map(([n, s, f]) => { const r = replay(s, f); console.log(n, JSON.stringify(r)); return { name: n, n: r.n, wins: r.wins, pts: r.pts, claim: r.claim, same: r.same, swaps: r.swaps }; });
-  if (OUT) fs.writeFileSync(OUT, JSON.stringify({ season: X.season, first: Math.min(...X.weeks), last: Math.max(...X.weeks), leagues: X.leagues.length, games: GAMES, rows }));
+  const X = JSON.parse(zlib.gunzipSync(fs.readFileSync(IN))), r = replay(X); console.log('result', JSON.stringify(r));
+  if (OUT) fs.writeFileSync(OUT, JSON.stringify({ season: X.season, first: Math.min(...X.weeks), last: Math.max(...X.weeks), leagues: X.leagues.length, ...Object.fromEntries(['games', 'n', 'wins', 'pts', 'overStarted', 'sleeperOverStarted', 'claim', 'same', 'swaps'].map(k => [k, r[k]])) }));
 }
-module.exports = { replay, players };
+module.exports = { replay, players, rules, points };
