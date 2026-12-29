@@ -65,7 +65,9 @@ console.log('ok');
     assert.strictEqual(go([mk('A', THU, 10), mk('B', SUN, 15, at(8)), op(11)], FX), 'A'); assert.strictEqual(go([mk('A', THU, 10), mk('B', SUN, 7, at(14)), op(11)], FX), 'B');
     assert.strictEqual(go([mk('A', THU, 10), mk('B', SUN, 14, { ...at(14), played: false }), mk('D', SUN, 6, at(6)), op(11)], FX), 'D'); assert.strictEqual(go([mk('A', SUN, 10, { sd: 3 }), mk('B', SUN, 9.5, { sd: 9 }), op(22)], FX), 'B'); assert.strictEqual(go([mk('A', SUN, 10, { sd: 3 }), mk('B', SUN, 9.5, { sd: 9 }), op(22)], FX, { by: 'av' }), 'A');
     const wild = [mk('A', SUN, 12, { sd: 1 }), mk('T', SUN, 1, { pos: 'TE', sd: 9 }), op(2)]; wild[2].sd = 1; assert.strictEqual(go(wild, ['WR', 'FLEX']), 'A,T'); assert.strictEqual(go([mk('A', SUN, 12), mk('Z', SUN, 0, { played: false }), op(9)], ['FLEX', 'FLEX'], { val: { Z: 3 } }), 'A,Z'); }
+  const TP = [[0.5, 1, 0.7048327646991335], [12.71, 1, 0.04998513106758885], [1, 2, 0.4226497308103742], [4.303, 2, 0.0499925249852145], [0.7, 3, 0.5343269983047636], [2.2, 4, 0.09265267017963459], [1.1, 13, 0.2912848977240899], [2.16, 13, 0.05003371211213808], [0.4, 14, 0.6951930118617125], [3.3, 15, 0.004858906575528157], [0, 9, 1.0]]; // t, degrees of freedom, p from scipy
   { const r = E.weekly([[1, 1], [1, 3], [2, 4], [3, 6]]); assert(Math.abs(r.m - 4) < 1e-9 && Math.abs(r.hi - 4 - 4.303 * 2 / Math.sqrt(3)) < 1e-9); }        // weeks average 2, 4, 6: spread 2, two degrees of freedom
+  for (const [t, d, p] of TP) assert(Math.abs(E.pval(t, d) - p) < 1e-9, 'p value ' + t + ' ' + d);
   console.log('decisions ok'); }
 
 // 7. nothing left to decide: every spot kicked off, or an open spot with nobody to fill it
