@@ -62,7 +62,8 @@ def quotes(raw, names, detail=None):
     acc, det = {}, {} if detail is None else detail; slot = lambda hm, pl, st: det.setdefault((hm, key_(pl or "")), {}).setdefault(st, {})
     def note(hm, pl, st, bk, **e):
         b = SAME.get(bk, bk); S = slot(hm, pl, st); o = S.get(b)
-        if o is None or (e.get("ps") and not o["ps"]) or (o["why"] == GONE and e["why"] != GONE): S[b] = dict(dict(n=None, o=None, u=None, p=None, ps={}, why=""), **e, also=o["also"] if o else [])
+        if o is None or (o["why"] and not e["why"]) or (o["why"] == GONE and e["why"] != GONE):      # of two names with the same odds, keep the one that can be used
+            S[b] = dict(dict(n=None, o=None, u=None, p=None, ps={}, why=""), **e, also=o["also"] if o else [])
         if bk != b and bk not in S[b]["also"]: S[b]["also"].append(bk)
     for ev in raw:
         aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
