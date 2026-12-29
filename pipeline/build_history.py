@@ -14,6 +14,7 @@ def rebuild(season, week, G, W, model, box=None):
     if not os.path.exists(hist) or not os.path.exists(path): return None
     d = json.load(open(path)); H = json.load(open(hist)); size = sum(map(len, H.values()))
     if d.get("hist") == size and d.get("ver") == VERSION: return None   # nothing new since the last rebuild
+    if not d.get("hist") and any("Kalshi" in p["book"] for p in d["players"]): return None      # forecast live, week 16 of 2026 on: what was locked at each kickoff stands
     sched = schedule(G, season, week); R = Roster(W[W.week==week]); rows = []
     for gid, L in H.items():
         a, h = gid.split("@"); rows += [dict(away=a, home=h, player=p, stat=s, n=n, p=(b+k)/2, w=1/(k-b+.01), bid=b, ask=k, book="Kalshi") for s, p, n, b, k in L]
