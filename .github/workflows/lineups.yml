@@ -1,0 +1,20 @@
+name: Collect lineups
+on:
+  workflow_dispatch:
+    inputs: { weeks: { description: "Weeks", default: "1-16" }, leagues: { description: "How many public leagues", default: "120" } }
+permissions: { contents: write }
+concurrency: { group: lineups, cancel-in-progress: false }
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - env: { WEEKS: "${{ inputs.weeks }}", N: "${{ inputs.leagues }}" }
+        run: python pipeline/lineups.py 2026 "$WEEKS" "$N" /tmp/lineups.json.gz
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: rm -rf /tmp/l; mkdir /tmp/l; cp /tmp/lineups.json.gz /tmp/l/; cd /tmp/l; git init -q -b lineups; git add .; git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Lineups for testing"; git push -q -f "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" lineups
