@@ -1,1 +1,1 @@
-{"season":2026,"first":1,"last":14,"leagues":150,"games":14,"n":25200,"wins":[0.009,-0.097,0.115],"pts":[-0.095,-0.589,0.4],"overStarted":[0.347,0.255,0.44],"sleeperOverStarted":[0.338,0.204,0.472],"claim":0.104,"same":0.471,"swaps":0.632}
+{"season":2026,"first":1,"last":14,"leagues":150,"games":14,"n":25200,"wins":[0.009,-0.097,0.115],"p":0.8545,"pts":[-0.095,-0.589,0.4],"pPts":0.6856,"overStarted":[0.347,0.255,0.44],"sleeperOverStarted":[0.338,0.204,0.472],"claim":0.104,"same":0.471,"swaps":0.632}
