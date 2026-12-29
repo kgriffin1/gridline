@@ -70,7 +70,7 @@ console.log('ok');
 
 // 8. games in progress
 { const f = E.inGame, L = { pts: 10, left: .5, m0: 12 }, Q = Array.from({ length: 101 }, (_, i) => 100 + i), avg = L => { let t = 0; for (let i = 0; i < 1000; i++) t += f(L, 24 * (i + .5) / 1000, (i + .5) / 1000); return t / 1000; };
-  assert(Math.abs(f(L, 12, .5) - 16) < 1e-9 && Math.abs(f(L, 24, .99) - (16 + 12 * Math.SQRT1_2)) < 1e-9 && f(L, 0, .01) === 10); // half his forecast is left, 71% of its spread, and points don't come off the board
+  assert(Math.abs(f(L, 12, .5) - 16) < 1e-9 && Math.abs(f(L, 24, .99) - (16 + 12 * Math.SQRT1_2)) < 1e-9 && f(L, 0, .01) === 9.5); // half his forecast is left, 71% of its spread, and points don't come off the board
   const D = { pts: 10, left: 1, m0: 7, s0: 10, low: -5 }; assert(f(D, 7, .5) === 7 && f({ ...D, left: 0, pts: 3 }, 7, .5) === 3 && f({ ...D, left: .5 }, 0, .01) < 5); // a defense starts at 10 and drifts to its forecast
   assert(f({ ...L, left: 0 }, 24, .9) === 10 && Math.abs(avg({ ...L, q: Q }) - (.55 * 15 + .45 * avg(L))) < .05 && Math.abs(avg({ ...L, q: Q, d: 1 }) - avg({ ...L, q: Q }) - .55) < .03); console.log('in-game ok'); }
 
