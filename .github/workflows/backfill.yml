@@ -19,4 +19,4 @@ jobs:
           python pipeline/backfill_kalshi.py 2026 ${{ inputs.probe && '--probe' || '' }} ${{ inputs.views && '--views' || '' }} ${{ inputs.ingame && '--ingame' || '' }}
       - if: inputs.ingame
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: rm -rf /tmp/l; mkdir /tmp/l; cp /tmp/ingame.json.gz /tmp/l/; cd /tmp/l; git init -q -b ingame; git add .; git commit -qm "In-game Kalshi prices"; git push -q -f "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" ingame
+        run: rm -rf /tmp/l; mkdir /tmp/l; cp /tmp/ingame.json.gz /tmp/l/; cd /tmp/l; git init -q -b ingame; git add .; git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "In-game Kalshi prices"; git push -q -f "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" ingame
