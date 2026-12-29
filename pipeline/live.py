@@ -5,7 +5,7 @@ import json, os, re, sys, datetime as dt
 import numpy as np, pandas as pd
 import sources as S
 from common import key
-from ladders import simulate, quantiles, fit, Negbin, PerCatch, Carries, YARDS
+from ladders import simulate, quantiles, fit, uncross, Negbin, PerCatch, Carries, YARDS
 
 LENGTH = 3.15                                             # hours from the scheduled kickoff to the final whistle, on average (2026)
 STATS = dict(QB=("pass_yds","pass_tds","rush_yds","tds","ints"), RB=("rush_yds","rec_yds","rec","tds"), WR=("rec_yds","rec","rush_yds","tds"), TE=("rec_yds","rec","rush_yds","tds"))
@@ -73,11 +73,11 @@ def quotes(raw):
                 out.setdefault((tm[1], key(a.group(1))), {}).setdefault(S.SERIES[s], []).append((int(a.group(2)), b, k))
     return out
 
-def shown(pos, Q):
-    """The prices themselves, for his page: {stat: [the highest line already reached, [[line, bid, ask, the chance we read from it, or 0 if the quote is too wide], ...]]}, trimmed as above"""
+def shown(pos, Q, ch):
+    """The prices themselves, for his page: {stat: [the highest line already reached, [[line, bid, ask, its chance in the forecast], ...]]}, trimmed as above"""
     out = {}
     for s in STATS[pos]:
-        L = trim(Q.get(s, [])); hit = max((n for n, b, *_ in L if b >= 1), default=0); L = [[n, round(b, 2), round(k, 2), p or (round((b+k)/2, 3) if S.usable(b, k) else 0)] for n, b, k, p in L if n > hit and b < 1]
+        L = trim(Q.get(s, [])); hit = max((n for n, b, *_ in L if b >= 1), default=0); L = [[n, round(b, 2), round(k, 2), round(ch.get(s, {}).get(n, 0), 4)] for n, b, k, p in L if n > hit and b < 1]
         if hit or L: out[s] = [hit, L]
     return out
 
@@ -85,7 +85,7 @@ def left(ko, now): return min(max(1-(pd.Timestamp(now)-pd.Timestamp(ko)).total_s
 
 def forecast(p, Q, model, now):
     """One player's in-game forecast, or None when his main stat has no usable price."""
-    pos = p["pos"]; q = {s: d for s, L in Q.items() if s in STATS[pos] and (d := Ladder(s, L)).ok}
+    pos = p["pos"]; Q = {s: uncross(L) for s, L in Q.items() if s in STATS[pos]}; q = {s: d for s, L in Q.items() if (d := Ladder(s, L)).ok}
     if {"QB":"pass_yds","RB":"rush_yds"}.get(pos, "rec_yds") not in q: return None
     m0, us, w = p.get("stats") or {}, model["usage"], left(p["ko"], now); D = dict(q); got = set(D)
     if not m0: return None
@@ -98,8 +98,8 @@ def forecast(p, Q, model, now):
         elif s in YARDS: D[s] = fit(s, [(max(2, round(m*.85)), .5, 1)])
         else: D[s] = fit(s, [(1, 1-np.exp(-max(m, .02)), 1)])
     D["fum"] = fit("fum", [(1, max(1-np.exp(-m0.get("fum", 0)*w), .0011), 1)])      # only fumbles still to come; ones that happened are in his live score
-    X, means = simulate(pos, D, model, n=8000); means.pop("move"); bn = means.pop("bonus")
-    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, bn=bn, by=sorted(got))
+    X, means = simulate(pos, D, model, n=8000, market=Q); means.pop("move"); bn, ch = means.pop("bonus"), means.pop("chance")
+    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, bn=bn, by=sorted(got), l=shown(pos, Q, ch))
 
 def build(raw, players, model, now, over=()):
     Q = quotes(raw); out = {}
@@ -107,31 +107,32 @@ def build(raw, players, model, now, over=()):
         if p["pos"] not in STATS or p.get("final") or not (p["ko"] <= now) or p["team"] in over or (pd.Timestamp(now)-pd.Timestamp(p["ko"])).total_seconds() > 4.75*3600: continue
         h = p["team"] if p["home"] else p["opp"]; L = Q.get((h, key(p["name"])))
         r = L and forecast(p, L, model, now)
-        if r: out[p["id"]] = dict(r, l=shown(p["pos"], L))
+        if r: out[p["id"]] = r
     return out
 
-def plan(kos, finals, now, last_full):
+def plan(kos, finals, now, last_full, ends=None, turned=False):
     """What to do now. kos: {team: kickoff}; finals: teams whose game is over; last_full: time of the last full update.
+    ends: when this week gives way to the next; turned: it just did, and the site still shows the old one.
     -> (games on now?, run a full update?, wait before looking again: "live" (5 minutes), "hourly" or None when the season is over)"""
     t = pd.Timestamp; h = lambda a, b: (t(b)-t(a)).total_seconds()/3600
     on = any(0 <= h(k, now) < LENGTH+1 and tm not in finals for tm, k in kos.items()); nxt = min((h(now, k) for k in kos.values() if k > now), default=None); age = h(last_full, now) if last_full else 99
-    full = age >= .8 or (nxt is not None and nxt < .2 and age > .3)      # hourly, and once more just before a kickoff
-    return on, full, "live" if on or (nxt is not None and nxt < 1) else "hourly"
+    full = turned or age >= .8 or (nxt is not None and nxt < .2 and age > .3)      # hourly, and once more just before a kickoff
+    return on, full, "live" if on or (nxt is not None and nxt < 1) or (ends and 0 < h(now, ends) < 1) else "hourly"
 
 def published():
-    """When the live site was last rebuilt. This job can run for an hour, so its own copy of the data goes out of date."""
-    try: return json.loads(S.get(f"https://kgriffin1.github.io/gridline/data/status.json?{dt.datetime.now().timestamp():.0f}", 1)[0]).get("at") or ""
-    except Exception: return ""
+    """When the live site was last rebuilt, and for which week. This job can run for an hour, so its own copy of the data goes out of date."""
+    try: d = json.loads(S.get(f"https://kgriffin1.github.io/gridline/data/status.json?{dt.datetime.now().timestamp():.0f}", 1)[0]); return d.get("at") or "", d.get("week")
+    except Exception: return "", None
 
 def main():
     import state
     from project import schedule
-    from run import in_season, output
+    from run import in_season, week_end, output
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"); G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); g = G[G.game_type=="REG"].copy(); ko = pd.to_datetime(g.gameday+" "+g.gametime.fillna("13:00")).dt.tz_localize("America/New_York").dt.tz_convert("UTC")
     sel = in_season(g, ko, pd.Timestamp(now))
     if not sel: print("Off season."); return
     season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
-    on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", published()) or None)
+    at, shows = published(); on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", at) or None, week_end([pd.Timestamp(k) for k in kos.values()]).strftime("%Y-%m-%dT%H:%MZ"), shows is not None and shows < week)
     if on:
         out = build(S.kalshi_raw(), d.get("players", []), json.load(open("data/model.json")), now); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds"); output("push=1")
     print(dict(games_on=on, full_update=full, next=wait)); output(f"full={int(full)}"); output(f"next={wait}")

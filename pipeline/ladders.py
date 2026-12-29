@@ -89,13 +89,43 @@ class PerCatch:
     def __init__(self, ypc, shape): self.ypc, self.k = ypc, shape
     def given(self, rec, rng): return rng.gamma(np.maximum(rec*self.k, 1e-9), self.ypc/self.k)*(rec > 0)
 
-def simulate(pos, dists, model, n=20000, seed=7):
-    """Correlated stat lines -> {format: sorted points}; also returns {stat: [average, median]}."""
+def uncross(L):
+    """[(line, bid, ask)] without empty books, and without quotes that contradict each other: someone bidding more for 60+ than 50+ is offered at. No forecast can satisfy both,
+    so the quote with the most contradictions goes, or the widest of them. 96 of 337,000 in-game quotes, none before kickoff in weeks 1-16 of 2026."""
+    q = sorted((n, max(b or 0., 0.), k if k and k > 0 else 1.) for n, b, k in L); q = [x for x in q if x[1] <= x[2]+1e-9 and (x[1] > 0 or x[2] < 1)]
+    while True:
+        bad = [sum(x[2] < y[1]-1e-9 for y in q[i+1:])+sum(y[2] < x[1]-1e-9 for y in q[:i]) for i, x in enumerate(q)]
+        if not any(bad): return q
+        q.pop(max(range(len(q)), key=lambda i: (bad[i], q[i][2]-q[i][1])))
+
+def inside(x, L, yards, tie):
+    """Moves simulated totals as little as possible so that every line's share of them lies between the highest bid and the lowest offer, counting the lines around it: a bid on 60+ is
+    also a bid on 50+, and an offer on 50+ also caps 60+. Players keep their order (tie decides between equal totals), so links with other stats stay. L: from uncross()."""
+    if not L: return x
+    N = len(x); t = np.array([l[0]-.5 if yards else l[0] for l in L], float); B = np.maximum.accumulate([l[1] for l in L][::-1])[::-1]; A = np.minimum.accumulate([l[2] for l in L])
+    o = np.lexsort((tie, x)); v = np.asarray(x, float)[o]; at = np.searchsorted(v, t, side="left"); have = N-at; lo, hi = np.ceil(B*N-1e-6).astype(int), np.floor(A*N+1e-6).astype(int)
+    want = np.minimum(np.maximum(have, np.minimum(lo, hi)), hi)
+    if (want == have).all(): return x
+    new, old, to = [], np.r_[0, at, N], np.r_[0, N-want, N]
+    for i in range(len(t)+1):                             # between two lines, stretch or squeeze what was there; where nothing was, spread evenly
+        s, m = v[old[i]:old[i+1]], to[i+1]-to[i]; u = (np.arange(m)+.5)/max(m, 1)
+        if not m: continue
+        if len(s): new.append(np.interp(u*len(s)-.5, np.arange(len(s)), s) if yards else s[np.minimum((u*len(s)).astype(int), len(s)-1)])
+        elif i == len(t): new.append(t[-1]-np.log(1-u)*(t[-1]-t[-2] if len(t) > 1 else 10)/2 if yards else np.full(m, t[-1]))
+        elif i == 0: new.append(u*max(t[0], 0) if yards else np.full(m, max(t[0]-1, 0)))
+        else: new.append(t[i-1]+u*(t[i]-t[i-1])*.999 if yards else np.full(m, t[i-1]))
+    y = np.empty(N); y[o] = np.concatenate(new); return y
+
+def simulate(pos, dists, model, n=20000, seed=7, market=None):
+    """Correlated stat lines -> {format: sorted points}; also returns {stat: [average, median]}, and under "chance" each quoted line's share of the simulations.
+    market: {stat: [(line, bid, ask)]}, every Kalshi quote there is, wide ones too. No line ends up outside its market."""
+    M = {s: uncross(L) for s, L in (market or {}).items()}; r2 = np.random.default_rng(seed+1); lim = lambda s, x, tie=None: inside(x, M.get(s), s in YARDS, r2.random(n) if tie is None else tie)
     rng = np.random.default_rng(seed); w = model["within"][pos]; k = len(w["stats"])
     z = rng.standard_normal((n//2, k)); z = np.r_[z, -z]@np.linalg.cholesky(np.array(w["R"])).T; u = norm.cdf(z)
     X = {s: (dists[s].ppf(u[:, i]) if s in dists else np.zeros(n)) for i, s in enumerate(w["stats"]) if not isinstance(dists.get(s), PerCatch)}
     if isinstance(dists.get("rec_yds"), PerCatch): X["rec_yds"] = dists["rec_yds"].given(X["rec"], rng)
     if "rush_yds" not in X: X["rush_yds"] = dists["rush_yds"].ppf(rng.random(n)) if "rush_yds" in dists else np.zeros(n)      # tight ends
+    for s in list(X): X[s] = lim(s, X[s], u[:, w["stats"].index(s)] if s in w["stats"] and s in dists and not isinstance(dists[s], PerCatch) else None)
     g = lambda s: X.get(s, 0)
     base = .04*g("pass_yds")+.1*(g("rush_yds")+g("rec_yds"))+6*g("tds")
     if pos == "QB":
@@ -103,12 +133,13 @@ def simulate(pos, dists, model, n=20000, seed=7):
         X["ints"], X["fum"] = (pick(q, model["qb"][t], rng) for t in ("int_by_quintile", "fum_by_quintile"))
         if "ints" in dists: X["ints"] = dists["ints"].ppf(((X["ints"]+rng.random(n)).argsort().argsort()+.5)/n)      # market odds, same tie to the rest of his day
         if "fum" in dists: X["fum"] = dists["fum"].ppf(((X["fum"]+rng.random(n)).argsort().argsort()+.5)/n)
-        T = X["ints"]+2*X["fum"]
+        X["ints"] = lim("ints", X["ints"]); T = X["ints"]+2*X["fum"]
         out = {"p4": x4-T, "p6": x4+2*g("pass_tds")-T}
     else:
         us = model["usage"]; X["fum"] = dists["fum"].ppf(rng.random(n)) if "fum" in dists else rng.poisson(dists.get("fum_rate", us["fum_per_touch"][pos])*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
     means = {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
+    means["chance"] = {s: {l[0]: float((X[s] >= l[0]-(.5 if s in YARDS else 0)).mean()) for l in L} for s, L in M.items() if s in X}
     means["move"], means["bonus"] = parts(out["p4" if pos == "QB" else "half"], X)
     return out, means
 

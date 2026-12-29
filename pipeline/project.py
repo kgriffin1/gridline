@@ -57,7 +57,8 @@ def impute(pos, D, model, f=None, s=None):
     if "tds" not in D: m = reg("tds"); put("tds", m, pois(m))
     return E
 
-def from_props(quotes, roster, sched, model, now, form=None):
+def from_props(quotes, roster, sched, model, now, form=None, market=None):
+    """market: every Kalshi quote, {(home team, player key): {stat: [(line, bid, ask)]}} from live.quotes; without it, the ones among quotes. They set the limits no line may leave."""
     P = {}
     for q in quotes:
         r = roster.find(q["player"], (q["away"], q["home"]))
@@ -82,7 +83,9 @@ def from_props(quotes, roster, sched, model, now, form=None):
         b = base(sched, r, nm, pos, tm); est = impute(pos, D, model, (form or {}).get((key(nm), pos)), sched[tm])
         fr = (form or {}).get((key(nm), pos), {})
         if "fum" not in D and "fum" in fr: D.update({"fum": fit("fum", [(1, 1-np.exp(-fr["fum"]), 1)])} if pos == "QB" else {"fum_rate": fr["fum"]})
-        X, means = simulate(pos, D, model); mv, bn = means.pop("move"), means.pop("bonus")
+        L_ = (market or {}).get((tm if sched[tm]["home"] else sched[tm]["opp"], key(nm))) or {st: [(x["n"], x["bid"], x["ask"]) for x in L if x.get("bid") is not None] for st, L in v["q"].items()}
+        X, means = simulate(pos, D, model, market=L_); mv, bn, ch = means.pop("move"), means.pop("bonus"), means.pop("chance")
+        for r_ in props: r_[2] = round(100*ch.get(r_[0], {}).get(r_[1], r_[2]/100), 1)      # the chance the forecast really uses, books included
         b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, books=books, mv=mv, bn=bn, car=round(fr.get("fum_n", 0)), stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
         out.append(b)

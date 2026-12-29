@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, last_weeks, standin, hours, merge, utc, fp_ranks
-import export, usage, propline, state, views, xfp
+import export, usage, propline, state, views, xfp, live
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -18,15 +18,17 @@ def output(x):
     f = os.environ.get("GITHUB_OUTPUT")
     if f: open(f, "a").write(x+"\n")
 
+def week_end(ko):
+    """When the app moves on from a week with these kickoffs: midnight Eastern as Monday turns into Tuesday, or 3.5 hours after its last kickoff if that is later (a Monday game after 8:30, or one moved to Tuesday)."""
+    f = min(ko).tz_convert("America/New_York").normalize(); return max(f+pd.DateOffset(days=(1-f.weekday()) % 7 or 7), max(ko)+pd.Timedelta(hours=3.5)).tz_convert("UTC")
+
 def in_season(g, ko, now):
     """(season, week) from a week before the opener until two days after the last regular-season game, else None."""
-    nxt = g[ko > now-pd.Timedelta(hours=5)].assign(ko=ko)      # a week ends five hours after its last kickoff, about 1 a.m. Eastern after a Monday night game
-    if len(nxt) and nxt.ko.min() < now+pd.Timedelta(days=7): r = nxt.sort_values(["season","week"]).iloc[0]
-    else:
-        last = g[(ko <= now) & (ko > now-pd.Timedelta(hours=48))]
-        if last.empty: return None
-        r = last.sort_values(["season","week"]).iloc[-1]
-    return int(r.season), int(r.week)
+    x = g.assign(ko=ko); x = x[x.ko > now-pd.Timedelta(days=9)]; W = sorted((week_end(list(d.ko)), min(d.ko), s, w) for (s, w), d in x.groupby(["season","week"])); nxt = [w for w in W if w[0] > now]
+    if nxt and nxt[0][1] < now+pd.Timedelta(days=7): return int(nxt[0][2]), int(nxt[0][3])
+    last = x[(x.ko <= now) & (x.ko > now-pd.Timedelta(hours=48))]
+    if last.empty: return None
+    r = last.sort_values(["season","week"]).iloc[-1]; return int(r.season), int(r.week)
 
 def coverage(quotes, sched):
     c = {}
@@ -42,8 +44,9 @@ def main():
     season, week = sel; sched = schedule(G, season, week); keep = state.load(season, week, sched, now) or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"      # runs started by hand are always committed
     W = S.csv(f"{S.NFLVERSE}/rosters/roster_{season}.csv"); R = Roster(W); snap = f"data/snapshots/{season}/w{week:02d}/"; stamp = now.replace(":","")
     raw = attempt("kalshi", S.kalshi_raw, log)
-    q = []
+    q, market = [], {}
     if raw:
+        market = live.quotes(raw)
         if keep: S.save(f"{snap}kalshi-{stamp}.json.gz", raw)
         q = [x for x in S.kalshi_quotes(raw) if sched.get(x["away"], {}).get("opp")==x["home"]]
         log["kalshi_quotes"] = len(q)
@@ -69,7 +72,7 @@ def main():
         if keep: ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
     if not q and ecr is None: sys.exit("No odds and no rankings: keeping the last projections.")
     box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
-    pr = from_props(q, R, sched, model, now, form); ga = [] if ecr is None else from_ecr(standin(ecr, W, state.read(f"site/data/outlook/{season}-{week-1:02d}.json")) if early else ecr, R, sched, model, now)
+    pr = from_props(q, R, sched, model, now, form, market); ga = [] if ecr is None else from_ecr(standin(ecr, W, state.read(f"site/data/outlook/{season}-{week-1:02d}.json")) if early else ecr, R, sched, model, now)
     for x in ga:
         if early: x["old"] = 1
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
