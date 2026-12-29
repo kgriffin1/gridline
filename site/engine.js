@@ -167,6 +167,19 @@
     let v = null; for (const x of p.vw || []) if (x[0] <= t) v = x; return v ? { mean: v[1], sd: v[2] } : p.played ? p : { mean: 0, sd: 0 };
   }
   const link = (a, b, C) => a.team && (a.team === b.team || a.team === b.opp) ? rho(a, b, C) : 0, opens = (p, W) => { let w = null; for (const t of W) if (t <= p.ko) w = t; return w; };
+  /* Every lineup that can still be made (ways: open spots by position), with its win chance and average margin. lockd: ids already playing for me */
+  function tries(ways, cand, start, lockd, g, st, P, C, cap) {
+    const by = POS.map(p => cand.filter(i => P[i].pos === p).sort((a, b) => st(b).mean - st(a).mean)), M = ways.map(c => c.map((k, i) => Math.min(k, by[i].length))), comb = (n, k) => { let v = 1; for (let i = 0; i < k; i++) v = v * (n - i) / (i + 1); return v; }, size = () => M.reduce((a, c) => a + c.reduce((x, k, i) => x * comb(by[i].length, k), 1), 0);
+    while (size() > cap || by.reduce((a, b) => a + b.length, 0) > 30) { let w = -1; by.forEach((b, i) => { if (b.some(x => !start.includes(x)) && (w < 0 || b.length > by[w].length)) w = i; }); if (w < 0) break; for (let k = by[w].length - 1; k >= 0; k--) if (!start.includes(by[w][k])) { by[w].splice(k, 1); break; } const lim = by[w].length; M.forEach(c => { c[w] = Math.min(c[w], lim); }); }
+    const L = by.flat(), n = L.length, m = L.map(i => st(i).mean), sd = L.map(i => st(i).sd), base = [...lockd.map(i => [i, 1]), ...g.opp.map(i => [i, -1])]; let m0 = g.base ? -g.base[0] : 0, v0 = g.base ? g.base[1] : 0;
+    base.forEach(([i, s], k) => { const a = st(i); m0 += s * a.mean; v0 += a.sd * a.sd; for (let j = 0; j < k; j++) { const [o, u] = base[j], b = st(o); if (a.sd && b.sd) v0 += 2 * s * u * a.sd * b.sd * link(P[i], P[o], C); } });
+    const lin = L.map((i, k) => sd[k] * sd[k] + 2 * base.reduce((x, [o, u]) => x + (sd[k] && st(o).sd ? u * sd[k] * st(o).sd * link(P[i], P[o], C) : 0), 0)), cv = L.map((i, a) => L.map((o, b) => a === b || !sd[a] || !sd[b] ? 0 : 2 * sd[a] * sd[b] * link(P[i], P[o], C)));
+    const off = []; { let o = 0; by.forEach(b => { off.push(o); o += b.length; }); } const masks = [], ps = [], av = [], pw = (a, v) => v > 1e-9 ? cdf(a / Math.sqrt(v)) : a > 0 ? 1 : a < 0 ? 0 : .5, pick = [], dup = new Set();
+    for (const c of M) { const key = c.join(); if (dup.has(key)) continue; dup.add(key); const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push(i); });
+      (function go(d, from, mask, a, v) { if (d === seq.length) { masks.push(mask); ps.push(pw(a, v)); av.push(a); return; } const q = seq[d], B = by[q], o = off[q]; let rem = 0; for (let e = d; e < seq.length && seq[e] === q; e++) rem++;
+        for (let i = from; i <= B.length - rem; i++) { const x = o + i; let e = lin[x]; for (let j = 0; j < d; j++) e += cv[x][pick[j]]; pick[d] = x; go(d + 1, seq[d + 1] === q ? i + 1 : 0, mask | 1 << x, a + m[x], v + e); } })(0, 0, 0, m0, v0); }
+    return { L, masks, ps, av };
+  }
   /* g: {slots, starters (id or null per slot), opp: [ids], avail: time -> [ids], base: [mean, variance] when there is no opponent}; W: kickoff windows; P: id -> player */
   function decisions(g, W, P, C, cap = 40000) {
     const my = g.starters, bad = new Map(), used = new Map(), holes = my.filter(i => i == null).length; let hole = 0;
@@ -174,15 +187,7 @@
       const lockd = my.filter(i => i != null && P[i].ko != null && opens(P[i], W) < t), openSlots = g.slots.filter((s, k) => my[k] == null || !lockd.includes(my[k])), start = my.filter(i => i != null && !lockd.includes(i));
       let cand = [...new Set([...start, ...(g.avail[t] || [])])].filter(i => P[i] && (P[i].ko == null || opens(P[i], W) >= t)), S = new Map(), st = i => { if (!S.has(i)) S.set(i, seen(P[i], t)); return S.get(i); };
       cand = cand.filter(i => start.includes(i) || st(i).mean > 0); const now = i => P[i].ko != null && opens(P[i], W) === t; if (!cand.some(now) || !openSlots.length) continue;
-      const by = POS.map(p => cand.filter(i => P[i].pos === p).sort((a, b) => st(b).mean - st(a).mean)), M = mixes(openSlots).map(c => c.map((k, i) => Math.min(k, by[i].length))), comb = (n, k) => { let v = 1; for (let i = 0; i < k; i++) v = v * (n - i) / (i + 1); return v; }, size = () => M.reduce((a, c) => a + c.reduce((x, k, i) => x * comb(by[i].length, k), 1), 0);
-      while (size() > cap || by.reduce((a, b) => a + b.length, 0) > 30) { let w = -1; by.forEach((b, i) => { if (b.some(x => !start.includes(x)) && (w < 0 || b.length > by[w].length)) w = i; }); if (w < 0) break; for (let k = by[w].length - 1; k >= 0; k--) if (!start.includes(by[w][k])) { by[w].splice(k, 1); break; } const lim = by[w].length; M.forEach(c => { c[w] = Math.min(c[w], lim); }); }
-      const L = by.flat(), n = L.length, m = L.map(i => st(i).mean), sd = L.map(i => st(i).sd), base = [...lockd.map(i => [i, 1]), ...g.opp.map(i => [i, -1])]; let m0 = g.base ? -g.base[0] : 0, v0 = g.base ? g.base[1] : 0;
-      base.forEach(([i, s], k) => { const a = st(i); m0 += s * a.mean; v0 += a.sd * a.sd; for (let j = 0; j < k; j++) { const [o, u] = base[j], b = st(o); if (a.sd && b.sd) v0 += 2 * s * u * a.sd * b.sd * link(P[i], P[o], C); } });
-      const lin = L.map((i, k) => sd[k] * sd[k] + 2 * base.reduce((x, [o, u]) => x + (sd[k] && st(o).sd ? u * sd[k] * st(o).sd * link(P[i], P[o], C) : 0), 0)), cv = L.map((i, a) => L.map((o, b) => a === b || !sd[a] || !sd[b] ? 0 : 2 * sd[a] * sd[b] * link(P[i], P[o], C)));
-      const off = []; { let o = 0; by.forEach(b => { off.push(o); o += b.length; }); } const masks = [], ps = [], pw = (a, v) => v > 1e-9 ? cdf(a / Math.sqrt(v)) : a > 0 ? 1 : a < 0 ? 0 : .5, pick = [], dup = new Set();
-      for (const c of M) { const key = c.join(); if (dup.has(key)) continue; dup.add(key); const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push(i); });
-        (function go(d, from, mask, a, v) { if (d === seq.length) { masks.push(mask); ps.push(pw(a, v)); return; } const q = seq[d], B = by[q], o = off[q]; let rem = 0; for (let e = d; e < seq.length && seq[e] === q; e++) rem++;
-          for (let i = from; i <= B.length - rem; i++) { const x = o + i; let e = lin[x]; for (let j = 0; j < d; j++) e += cv[x][pick[j]]; pick[d] = x; go(d + 1, seq[d + 1] === q ? i + 1 : 0, mask | 1 << x, a + m[x], v + e); } })(0, 0, 0, m0, v0); }
+      const { L, masks, ps } = tries(mixes(openSlots), cand, start, lockd, g, st, P, C, cap);
       const bit = i => 1 << L.indexOf(i), K = L.filter(now).reduce((a, i) => a | bit(i), 0), D = start.filter(now).reduce((a, i) => a | bit(i), 0), cnt = x => { let k = 0; while (x) { x &= x - 1; k++; } return k; };
       let top_ = -1; for (const p of ps) if (p > top_) top_ = p; let O = 0, diff = 99, pO = -1; ps.forEach((p, k) => { if (p < top_ - TOL) return; const d = cnt((masks[k] ^ D) & K); if (d < diff || (d === diff && p > pO)) { diff = d; O = masks[k]; pO = p; } });
       if (!diff) continue; const ids = x => L.filter((_, k) => x >> k & 1), act = start.reduce((a, i) => a | bit(i), 0), extra = ids(D & ~O), miss = ids(O & K & ~D), later = ids(O & ~act & ~K), spot = ids(act & ~O & ~K), same = (a, L_) => L_.find(b => P[b].pos === P[a].pos), cut = (a, x) => a.splice(a.indexOf(x), 1), pairs = [];
@@ -196,7 +201,18 @@
     }
     return [...bad.values()].sort((a, b) => a.t - b.t || b.loss - a.loss);
   }
+  /* The lineup someone would end up with by following the app all week: at each kickoff window the best lineup from what was known then, keeping whoever starts now.
+     by 'ps' for the best win chance, 'av' for the highest average. g: {slots, ids: my roster, opp, base} */
+  function follow(g, W, P, C, by = 'ps', cap = 40000) {
+    const lockd = [], all = mixes(g.slots);
+    for (const t of W) {
+      const S = new Map(), st = i => { if (!S.has(i)) S.set(i, seen(P[i], t)); return S.get(i); }, cand = g.ids.filter(i => P[i] && P[i].pos && P[i].ko != null && opens(P[i], W) >= t && st(i).mean > 0), now = i => opens(P[i], W) === t; if (!cand.some(now)) continue;
+      const have = POS.map(p => lockd.filter(i => P[i].pos === p).length), ways = all.map(c => c.map((k, i) => k - have[i])).filter(c => c.every(k => k >= 0)), r = tries(ways, cand, [], lockd, g, st, P, C, cap), v = r[by]; let b = 0; for (let k = 1; k < v.length; k++) if (v[k] > v[b]) b = k;
+      r.L.forEach((i, k) => { if (r.masks[b] >> k & 1 && now(i)) lockd.push(i); });
+    }
+    return lockd;
+  }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { rng, inGame, season, decisions, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, season, decisions, follow, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
