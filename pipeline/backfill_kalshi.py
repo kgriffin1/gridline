@@ -128,7 +128,32 @@ def views():
         print(f"week {week}: {asked} markets, {time.time()-began:.0f}s, usable quotes by kickoff", {t: sum(len(v.get(t, [])) for v in V.values()) for t in sorted({t for v in V.values() for t in v})}, flush=True)
         if os.environ.get("CI"): commit(f"Kalshi views: week {week}")
 
+def ingame():
+    """Prices during games, for testing how a ladder should be read once some lines are nearly settled: ingame.json.gz, game -> {ko, at: minutes after kickoff, rows: [[stat, player, n, [bid, ask in cents at each time, -1 if none]]]}.
+    Only games still on the live endpoints, where 100 markets come in one call."""
+    G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); G = G[(G.season==season)&(G.game_type=="REG")&G.home_score.notna()].copy()
+    G["ko"] = pd.to_datetime(G.gameday+" "+G.gametime).dt.tz_localize("America/New_York").dt.tz_convert("UTC"); cut = pd.Timestamp(api("/historical/cutoff")["market_settled_ts"]).tz_convert("UTC")
+    G = G[G.ko+pd.Timedelta(hours=5) >= cut]; print("archive cutoff", cut, "| games", len(G), flush=True); ev, out, AT = {}, {}, list(range(15, 211, 15))
+    for s in S.SERIES:
+        for e in pages("/events", "events", series_ticker=s, limit=200):
+            m = re.search(r"-(\d\d)([A-Z]{3})(\d\d)[A-Z]+$", e["event_ticker"]); tm = S.split_teams(e["event_ticker"])
+            if m and tm: ev.setdefault((frozenset(tm), dt.datetime.strptime("".join(m.groups()), "%y%b%d").date()), {})[s] = e["event_ticker"]
+    for g in G.sort_values("ko", ascending=False).itertuples():
+        day = g.ko.tz_convert("America/New_York").date(); tk = next((v for (t, d), v in ev.items() if t==frozenset((g.away_team, g.home_team)) and abs((d-day).days) <= 1), {}); k0 = int(g.ko.timestamp()); rows = []
+        for s, e in tk.items():
+            ms = [(m["ticker"], re.match(r"\s*(.+?)\s*:\s*(\d+)\+", m.get("yes_sub_title") or m.get("title") or "")) for m in pages("/markets", "markets", event_ticker=e, limit=1000)]; ms = [(t, a) for t, a in ms if a and not re.search(r"D/ST|Defense", a.group(1))]; C = {}
+            for i in range(0, len(ms), 40):
+                r = api("/markets/candlesticks", market_tickers=",".join(t for t, _ in ms[i:i+40]), start_ts=k0-1800, end_ts=k0+211*60, period_interval=1) or {}
+                for m in r.get("markets") or []: C[m.get("market_ticker") or m.get("ticker")] = m.get("candlesticks")
+            for t, a in ms:
+                q = []
+                for x in AT:                              # a market that stopped quoting more than 10 minutes ago has settled or closed
+                    c = [z for z in C.get(t) or [] if k0+(x-10)*60 < (z.get("end_period_ts") or 0) <= k0+x*60]; v = last_quote(c, k0+x*60); q.append([round(v[0]*100), round(v[1]*100)] if v else -1)
+                if any(v != -1 for v in q): rows.append([S.SERIES[s], a.group(1), int(a.group(2)), q])
+        out[f"{g.week}:{g.away_team}@{g.home_team}"] = dict(ko=g.ko.strftime("%Y-%m-%dT%H:%MZ"), at=AT, rows=rows); print(g.week, g.away_team, g.home_team, len(rows), "markets", flush=True)
+        with gzip.open("/tmp/ingame.json.gz", "wt") as f: json.dump(out, f, separators=(",", ":"))
+
 def commit(msg):
     for c in ("git add data/history", f'git diff --cached --quiet || git commit -qm "{msg}"', "git pull -q --rebase", "git push -q"): subprocess.run(c, shell=True, check=False)
 
-if __name__ == "__main__": views() if "--views" in sys.argv else main()
+if __name__ == "__main__": ingame() if "--ingame" in sys.argv else views() if "--views" in sys.argv else main()
