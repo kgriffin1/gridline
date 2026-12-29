@@ -1,6 +1,7 @@
 # Keeps time. GitHub's own timer often skips runs, so each run of this one starts the next, after waiting in an "environment" that has a wait timer
-# (Settings > Environments: "live" with 4 minutes, "hourly" with 55). Waiting uses no machine. Every run: refresh in-game odds if a game is on, and start a full update when one is due.
-# If the environments don't exist yet, it can't wait there, so during games it stays on one machine and refreshes every five minutes instead.
+# (Settings > Environments: "live" with 4 minutes, "hourly" with 55). Waiting uses no machine. Every run starts a full update when one is due.
+# From an hour before a kickoff until the games are over, a run stays on its machine and refreshes the odds every four minutes. It used to hand over after every refresh,
+# and on December 28, 2026 GitHub took 19 minutes to start one of them. Now it hands over about once an hour, and keeps refreshing until the next run is really going.
 name: Live odds and clock
 on:
   workflow_dispatch:
@@ -29,13 +30,17 @@ jobs:
         id: r
         run: |
           push() { [ -f live.json ] || return 0; rm -rf /tmp/l; mkdir /tmp/l; cp live.json /tmp/l/; ( cd /tmp/l; git init -q -b live; git add live.json; git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Live odds $(date -u +%FT%RZ)"; git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" live ); }
-          python pipeline/live.py; push; cp $GITHUB_OUTPUT /tmp/first
-          if [ "${{ steps.t.outputs.timer }}" = 0 ] && grep -q "^push=1" /tmp/first; then      # no timer: stay and repeat while games are on
-            for i in $(seq 1 60); do sleep 285; rm -f live.json; GITHUB_OUTPUT=/tmp/o python pipeline/live.py > /tmp/log || continue; tail -2 /tmp/log; [ -f live.json ] || break; push; done
-          fi
-      - name: Start a full update when due
-        if: steps.r.outputs.full == '1'
-        run: gh workflow run update.yml --ref main
+          begun=$(date +%s); update=0; nextrun=""; bad=0; last=""
+          for i in $(seq 1 70); do
+            t0=$(date +%s); rm -f live.json; : > /tmp/o
+            if GITHUB_OUTPUT=/tmp/o python pipeline/live.py; then bad=0; push || true; else bad=$((bad+1)); echo "Refresh failed ($bad in a row)"; [ $bad -ge 5 ] && { echo "$last" >> $GITHUB_OUTPUT; exit 1; }; sleep 45; continue; fi; last=$(grep '^next=' /tmp/o || true)
+            if grep -q '^full=1' /tmp/o && [ $((t0-update)) -ge 900 ]; then gh workflow run update.yml --ref main && update=$t0 || true; fi
+            grep -q '^next=live' /tmp/o || break                                   # no game on or about to start
+            if [ -n "$nextrun" ]; then case "$(gh run view $nextrun --json status --jq .status || true)" in in_progress|completed) echo "Handed over to $nextrun"; break;; esac
+            elif [ "${{ steps.t.outputs.timer }}" = 1 ] && [ $((t0-begun)) -ge 3000 ]; then gh workflow run live.yml --ref main -f wait=live || true; sleep 10; nextrun=$(gh run list --workflow live.yml --limit 10 --json databaseId,status --jq "[.[]|select(.status!=\"completed\" and .databaseId!=$GITHUB_RUN_ID)][0].databaseId // empty" || true); fi
+            s=$((240-$(date +%s)+t0)); [ $s -gt 0 ] && sleep $s || true
+          done
+          echo "$last" >> $GITHUB_OUTPUT
       - name: Start the next one
         if: always() && steps.t.outputs.timer == '1'
         run: |

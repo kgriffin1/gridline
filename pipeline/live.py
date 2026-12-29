@@ -95,6 +95,11 @@ def plan(kos, finals, now, last_full):
     full = age >= .8 or (nxt is not None and nxt < .2 and age > .3)      # hourly, and once more just before a kickoff
     return on, full, "live" if on or (nxt is not None and nxt < 1) else "hourly"
 
+def published():
+    """When the live site was last rebuilt. This job can run for an hour, so its own copy of the data goes out of date."""
+    try: return json.loads(S.get(f"https://kgriffin1.github.io/gridline/data/status.json?{dt.datetime.now().timestamp():.0f}", 1)[0]).get("at") or ""
+    except Exception: return ""
+
 def main():
     import state
     from project import schedule
@@ -103,7 +108,7 @@ def main():
     sel = in_season(g, ko, pd.Timestamp(now))
     if not sel: print("Off season."); return
     season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
-    on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, state.read("site/data/status.json").get("at"))
+    on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", published()) or None)
     if on:
         out = build(S.kalshi_raw(), d.get("players", []), json.load(open("data/model.json")), now); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds"); output("push=1")
     print(dict(games_on=on, full_update=full, next=wait)); output(f"full={int(full)}"); output(f"next={wait}")
