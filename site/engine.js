@@ -175,7 +175,8 @@
     base.forEach(([i, s], k) => { const a = st(i); m0 += s * a.mean; v0 += a.sd * a.sd; for (let j = 0; j < k; j++) { const [o, u] = base[j], b = st(o); if (a.sd && b.sd) v0 += 2 * s * u * a.sd * b.sd * link(P[i], P[o], C); } });
     const lin = L.map((i, k) => sd[k] * sd[k] + 2 * base.reduce((x, [o, u]) => x + (sd[k] && st(o).sd ? u * sd[k] * st(o).sd * link(P[i], P[o], C) : 0), 0)), cv = L.map((i, a) => L.map((o, b) => a === b || !sd[a] || !sd[b] ? 0 : 2 * sd[a] * sd[b] * link(P[i], P[o], C)));
     const off = []; { let o = 0; by.forEach(b => { off.push(o); o += b.length; }); } const masks = [], ps = [], av = [], pw = (a, v) => v > 1e-9 ? cdf(a / Math.sqrt(v)) : a > 0 ? 1 : a < 0 ? 0 : .5, pick = [], dup = new Set();
-    for (const c of M) { const key = c.join(); if (dup.has(key)) continue; dup.add(key); const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push(i); });
+    const size_ = c => c.reduce((x, k) => x + k, 0), full = Math.max(0, ...M.map(size_));          // never leave a spot empty that somebody could fill
+    for (const c of M) { const key = c.join(); if (size_(c) < full || dup.has(key)) continue; dup.add(key); const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push(i); });
       (function go(d, from, mask, a, v) { if (d === seq.length) { masks.push(mask); ps.push(pw(a, v)); av.push(a); return; } const q = seq[d], B = by[q], o = off[q]; let rem = 0; for (let e = d; e < seq.length && seq[e] === q; e++) rem++;
         for (let i = from; i <= B.length - rem; i++) { const x = o + i; let e = lin[x]; for (let j = 0; j < d; j++) e += cv[x][pick[j]]; pick[d] = x; go(d + 1, seq[d + 1] === q ? i + 1 : 0, mask | 1 << x, a + m[x], v + e); } })(0, 0, 0, m0, v0); }
     return { L, masks, ps, av };
@@ -210,7 +211,8 @@
       const have = POS.map(p => lockd.filter(i => P[i].pos === p).length), ways = all.map(c => c.map((k, i) => k - have[i])).filter(c => c.every(k => k >= 0)), r = tries(ways, cand, [], lockd, g, st, P, C, cap), v = r[by]; let b = 0; for (let k = 1; k < v.length; k++) if (v[k] > v[b]) b = k;
       r.L.forEach((i, k) => { if (r.masks[b] >> k & 1 && now(i)) lockd.push(i); });
     }
-    return lockd;
+    if (lockd.length === g.slots.length || !g.val) return lockd; const mine = new Set(lockd), L = top(g.ids.filter(i => P[i] && P[i].pos), g.slots, i => P[i].pos, i => mine.has(i) ? 1e4 : g.val[i] || 0); // nobody we forecast fits: use the other source's pick
+    return lockd.every(i => L.includes(i)) ? L : lockd;
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
   const api = { rng, inGame, season, decisions, follow, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };

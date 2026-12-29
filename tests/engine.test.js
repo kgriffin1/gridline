@@ -60,6 +60,11 @@ console.log('ok');
     for (let m = 0; m < 1 << 12; m++) { const S = [...Array(12).keys()].filter(i => m >> i & 1); if (S.length !== 8) continue; const c = p => S.filter(i => my[i].pos === p).length; if (c('QB') >= 1 && c('QB') <= 2 && c('RB') >= 2 && c('WR') >= 2 && c('TE') >= 1) all.push([win(S), S]); } all.sort((x, y) => y[0] - x[0]);
     const go = S => E.decisions({ slots, starters: S.map(i => my[i].id), opp: th.map(p => p.id), avail: { [SUN]: my.map(p => p.id) } }, [SUN], P, C), best = all[0][1]; assert.strictEqual(go(best).length, 0);
     for (const [p, S] of all.filter((_, i) => i % 37 === 5)) { const r = go(S), fixed = S.map(i => my[i].id).map(i => (r.find(x => x.s === i) || { o: i }).o), q = win(fixed.map(i => +i.slice(1))); assert(all[0][0] - q <= .002 + 1e-9, 'making the swaps reaches the best lineup'); assert(r.length === 0 ? all[0][0] - p <= .002 + 1e-9 : all[0][0] - p > .002 - 1e-9); } }
+  // following the app: takes the better player at each kickoff, keeps whoever has started, drops one ruled out later, and never leaves a fillable spot empty
+  { const go = (L, slots, o = {}) => { const P = Object.fromEntries(L.map(p => [p.id, p])); return E.follow({ slots, ids: L.filter(p => p.id !== 'OP').map(p => p.id), opp: ['OP'], ...o }, W, P, C, o.by).sort().join(); }, FX = ['FLEX'];
+    assert.strictEqual(go([mk('A', THU, 10), mk('B', SUN, 15, at(8)), op(11)], FX), 'A'); assert.strictEqual(go([mk('A', THU, 10), mk('B', SUN, 7, at(14)), op(11)], FX), 'B');
+    assert.strictEqual(go([mk('A', THU, 10), mk('B', SUN, 14, { ...at(14), played: false }), mk('D', SUN, 6, at(6)), op(11)], FX), 'D'); assert.strictEqual(go([mk('A', SUN, 10, { sd: 3 }), mk('B', SUN, 9.5, { sd: 9 }), op(22)], FX), 'B'); assert.strictEqual(go([mk('A', SUN, 10, { sd: 3 }), mk('B', SUN, 9.5, { sd: 9 }), op(22)], FX, { by: 'av' }), 'A');
+    const wild = [mk('A', SUN, 12, { sd: 1 }), mk('T', SUN, 1, { pos: 'TE', sd: 9 }), op(2)]; wild[2].sd = 1; assert.strictEqual(go(wild, ['WR', 'FLEX']), 'A,T'); assert.strictEqual(go([mk('A', SUN, 12), mk('Z', SUN, 0, { played: false }), op(9)], ['FLEX', 'FLEX'], { val: { Z: 3 } }), 'A,Z'); }
   console.log('decisions ok'); }
 
 // 7. nothing left to decide: every spot kicked off, or an open spot with nobody to fill it
