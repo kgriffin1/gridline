@@ -1,0 +1,17 @@
+name: Probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          python3 - <<'P'
+          import urllib.request,re
+          r=urllib.request.urlopen(urllib.request.Request("https://www.thefantasyfootballers.com/megalabowl/standings/",headers={"User-Agent":"gridline-lineup-test/1.0"}),timeout=60);h=r.read().decode("utf8","replace")
+          print(r.status,len(h),"rows",h.count("<tr"),"tables",re.findall(r"<table[^>]*>",h)[:4],"th",[re.sub("<[^>]+>","",x).strip() for x in re.findall(r"<th[^>]*>(.*?)</th>",h,re.S)][:20])
+          b=re.search(r"<tbody.*?</tr>",h,re.S)                       # layout only: every piece of text is masked
+          print(re.sub(r"(?<=>)([^<]+)(?=<)",lambda m:re.sub(r"\w","x",m.group(1)),re.sub(r'="([^"]*)"',lambda m:'="'+re.sub(r"\d","9",m.group(1))[:60]+'"',b.group(0)))[:1500] if b else "no body")
+          print([x for x in re.findall(r'(?:src|href)="([^"]*(?:megala|datatable|ajax)[^"]*)"',h,re.I)][:12]); print(set(re.findall(r"[\w/.:-]*(?:ajax|wp-json)[\w/.:-]*",h)) )
+          P
