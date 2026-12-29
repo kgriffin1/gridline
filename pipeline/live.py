@@ -25,20 +25,25 @@ def trim(L):
 
 class Ladder:
     """A stat's full-game total from in-game prices: read straight off the strikes, with no smooth curve forced on it, because late in a game the answer is nearly known.
-    L: [(n, bid, ask)], settled strikes as (n, 1, 1); trimmed first. A quote too wide to trust still caps the chance: nobody pays more than the asking price."""
+    L: [(n, bid, ask)], settled strikes as (n, 1, 1); trimmed first. A quote too wide to trust still caps the chance, because nobody pays more than the asking price,
+    and holds it up: it never falls below a price someone is bidding, for this line or a higher one."""
     def __init__(self, stat, L):
         self.yards = stat in YARDS; L = [(n, b, k) if p is None else (n, p, p) for n, b, k, p in trim(L)]; hi, P = 1., []
-        for n, b, a in L:
-            hi = min(hi, a) if a > 0 else hi; P.append((n, min((b+a)/2, hi) if b >= 1 or S.usable(b, a) else None, hi))
-        done = [n for n, p, _ in P if p is not None and p >= SURE]; lo = max(done, default=0); P = [x for x in P if x[0] > lo]
+        for i, (n, b, a) in enumerate(L):
+            hi = min(hi, a) if a > 0 else hi; P.append((n, min((b+a)/2, hi) if b >= 1 or S.usable(b, a) else None, hi, min(max(x[1] for x in L[i:]), hi)))
+        done = [n for n, p, *_ in P if p is not None and p >= SURE]; lo = max(done, default=0); P = [x for x in P if x[0] > lo]
         x, s, c = [float(lo)], [1.], 1.
-        for k, (n, p, h) in enumerate(P):
+        for k, (n, p, h, bid) in enumerate(P):
             if p is None:                                 # wide quote: keep it only if its asking price rules something out
-                nxt = next((q for _, q, _ in P[k:] if q is not None), 0.)
+                nxt = next((q for _, q, *_ in P[k:] if q is not None), 0.)
                 if h > .9*c or h < nxt: continue
-                p = (h+nxt)/2
+                p = (h+max(nxt, bid))/2
             c = min(c, p); x.append(n-.5 if self.yards else float(n)); s.append(c)
-        self.x, self.S = np.array(x), np.array(s); gap = np.diff(self.x); drop = -np.diff(self.S)
+        for n, _, _, bid in P:                            # a skipped line, or the slope between two lines, can still sit under a bid
+            at = n-.5 if self.yards else float(n); i = np.searchsorted(x, at)
+            if i < len(x) and x[i] == at: s[i] = max(s[i], bid)
+            elif bid > .05 and bid > (0 if i == len(x) else np.interp(at, x, s) if self.yards else s[i]): x.insert(i, at); s.insert(i, bid)
+        s = list(np.maximum.accumulate(s[::-1])[::-1]); self.x, self.S = np.array(x), np.array(s); gap = np.diff(self.x); drop = -np.diff(self.S)
         self.ok = len(x) > 1 and not ((gap > 2.01*STEP[stat])&(drop > .3)).any()      # a big fall across missing strikes would be guesswork
         last = self.S[-1]; r = last/max(self.S[-2], 1e-3) if len(x) > 1 else .3; self.r = min(max(r, .05), .75); self.g, self.last = max(gap[-1] if len(gap) else 1., 1.), last
     def ppf(self, u):

@@ -88,6 +88,24 @@ def from_props(quotes, roster, sched, model, now, form=None):
         out.append(b)
     return out
 
+def last_weeks(ecr, sched):
+    """The rankings file turns over some time on Tuesday. Each row carries its game's kickoff, so a file still showing last week's games can be told apart."""
+    if "player_game_kickoff_ts" not in ecr: return False
+    k = pd.to_numeric(ecr.player_game_kickoff_ts, errors="coerce").dropna(); first = min(s["ko"] for s in sched.values())
+    return bool(len(k)) and float((k < pd.Timestamp(first).timestamp()-3600).mean()) > .5
+
+def standin(ecr, W, outlook):
+    """Ranks to use until this week's are out: last week's, and for backs, receivers and tight ends averaged with their place in the rest-of-season forecast (xfp.forecast), which also
+    covers anyone who sat out last week. Matchups are this week's either way. On 2,492 player games, weeks 5-16 of 2026, the average miss was 1.4% above
+    what the real week's rankings gave; last week's ranks alone were 3.2% above."""
+    e = ecr[["player_name","team","ecr","sd"]].assign(pos=ecr.pos.str.upper(), k=ecr.player_name.map(key)); e = e[e.pos.isin(gf.CUT)].copy()
+    if not outlook.get("players"): return e
+    who = {str(int(i)): n for i, n in zip(W.sleeper_id, W.full_name) if pd.notna(i)}; w = dict(rec=.5, ry=.1, uy=.1, rt=6, ut=6, py=.04, pt=4, int=-1, fl=-2, two=2); wt = [w[s] for s in outlook["stats"]]
+    o = pd.DataFrame([dict(player_name=who[i], k=key(who[i]), pos=v[0], team=v[1], gone=v[2], m=float(np.dot(wt, v[4]))) for i, v in outlook["players"].items() if i in who])
+    o["r"] = o.groupby("pos").m.rank(ascending=False, method="first"); o = o.drop_duplicates(["pos","k"]); e = e.merge(o[["pos","k","r"]], how="left", on=["pos","k"]); f = e.r.notna()&(e.pos != "QB")
+    e.loc[f, "ecr"] = np.sqrt(e.ecr[f]*e.r[f]); have = set(zip(e.pos, e.k)); x = o[(o.gone <= np.where(o.pos == "QB", 1, 3))&(o.r <= o.pos.map(gf.CUT))]; x = x[[p not in have for p in zip(x.pos, x.k)]]
+    return pd.concat([e, x.assign(ecr=x.r, sd=[float(np.median(e.sd[(e.pos == p)&(abs(np.log(e.ecr/r)) < .3)])) if ((e.pos == p)&(abs(np.log(e.ecr/r)) < .3)).any() else 5. for p, r in zip(x.pos, x.r)])[["player_name","team","ecr","sd","pos","k"]]], ignore_index=True)
+
 def from_ecr(ecr, roster, sched, model, now, have=()):
     out = []
     e = ecr.copy(); e["pos"] = e["pos"].str.upper()
@@ -121,6 +139,7 @@ def merge(path, season, week, new, sched, now, live=False, gamma_all=None, fp=No
     keep = {p["id"]: p for p in prev.get("players", [])}
     if live:                                              # not started and in neither source any more: ruled out or scratched
         ids = {p["id"] for p in new}; keep = {i: p for i, p in keep.items() if p["ko"] <= now or i in ids}
+    if gamma_all: keep = {i: p for i, p in keep.items() if p["ko"] <= now or not p.get("old")}      # the real rankings are out: the stand-ins go
     for p in new:
         o = keep.get(p["id"])
         if p["ko"] <= now and o: continue
