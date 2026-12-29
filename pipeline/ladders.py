@@ -1,6 +1,6 @@
 """Turns prop prices into one distribution per stat, then into fantasy-point quantiles."""
 import numpy as np
-from scipy.stats import norm, nbinom, poisson
+from scipy.stats import norm, nbinom, poisson, binom
 from scipy.optimize import minimize
 
 LEVELS = np.r_[.001, np.arange(1, 100)/100, .999]
@@ -29,36 +29,45 @@ def blend(K, B):
     d = BOOKS*min(1., w.max())*float(((lo(p)-own)*g).sum()/g.sum()); return [(a, float(1/(1+np.exp(-(lo(q)+d)))), v) for a, q, v in K]
 FULL = 30.                                                # weight of a full set of books where Kalshi has nothing to compare with
 
+# Where the quotes stop, a typical curve goes on, by the player's rough median m: below the lowest line, log-odds of zero yards = a+b*log(m/30) and a Weibull shape c+d*log(m/30); above a
+# highest line that is still likely, a Weibull shape e+f*log(m/30). The low end is fitted to where players landed when they missed their lowest Kalshi line (4,473 ladders, weeks 1-16 of
+# 2026), the high end to full Kalshi ladders. Most sportsbooks quote only the middle: thinning full ladders the same way, on weeks left out of the fit, this cut the miss on passing yards by
+# 8-15% against a straight line down to zero, rushing by 2-3% and receiving by up to 1%. Untouched ladders gained too (0.2-1.2%).
+ENDS = {"pass_yds":(-4.336,-.196,2.77,.058,-1.183,2.354), "rush_yds":(-3.909,-2.016,1.636,.354,1.606,.527), "rec_yds":(-2.638,-1.417,1.428,-.166,1.448,.517)}
+LIKELY = .12                                              # a highest line more likely than this says too little about the top end to set it
+
 class Yards:
-    def __init__(self, anchors, stat, zero=.02):
-        s = monotone(anchors); self.k = TAIL[stat]
+    def __init__(self, anchors, stat):
+        s = monotone(anchors); self.k = TAIL[stat]; a, b, c, d, e, f = ENDS[stat]
         if len(s) > 1 and s[0][1]-s[-1][1] < .12:        # several books around one line say where the middle is, nothing about the spread
-            w = np.array([a[2] for a in sorted(anchors)], float); s = [(float(np.average([a[0] for a in s], weights=w)), float(np.average([a[1] for a in s], weights=w)))]
-        x = np.array([n-.5 for n, _ in s], float); S = np.array([p for _, p in s])
-        S = np.minimum(S, 1-1e-4); keep = np.r_[True, np.diff(S) < -1e-6]; x, S = x[keep], S[keep]
-        if len(x) == 1:                                  # main line only: shape borrowed, flagged low confidence
-            c = {"pass_yds": 3.5, "rec_yds": 1.6, "rush_yds": 1.6}[stat]          # typical single-game shape
-            r = max(-np.log(S[0]/(1-zero)), 1e-3)**(1/c)/x[0]; x = np.array([.25,.5,.75,1,1.4,1.8,2.3])*x[0]; S = (1-zero)*np.exp(-(r*x)**c)
-            keep = S > .004; x, S = x[keep], S[keep]
-        H = -np.log(S); m = min(4, len(x))
-        self.rate = max(np.polyfit(x[-m:], H[-m:], 1)[0], (1.3 if S[-1] > .25 else .5)*H[-1]/x[-1], 1e-4)      # lines that stop near the middle get a typical tail; longer ladders set their own, within reason
-        self.x = np.r_[0, x]; self.S = np.r_[max(1-zero, S[0]), S]
+            w = np.array([q[2] for q in sorted(anchors)], float); s = [(float(np.average([q[0] for q in s], weights=w)), float(np.average([q[1] for q in s], weights=w)))]
+        x = np.maximum(np.array([n-.5 for n, _ in s], float), .25); S = np.minimum([p for _, p in s], 1-1e-4); keep = np.r_[True, np.diff(S) < -1e-6]; x, S = x[keep], S[keep]; H = -np.log(S); h = np.log(2)
+        m = x[0]*(h/H[0])**.8 if H[0] > h else x[-1]*(h/H[-1])**.7 if H[-1] < h else np.interp(h, H, x); lm = np.log(m/30)
+        z = min(1/(1+np.exp(-(a+b*lm))), .85*(1-S[0])); t = np.array([.04,.1,.2,.3,.4,.5,.6,.7,.8,.9]); X, P = np.r_[0, t*x[0], x], np.r_[1-z, (1-z)*np.exp(np.log(S[0]/(1-z))*t**np.clip(c+d*lm, .6, 6)), S]
+        if S[-1] > LIKELY:
+            T = np.array([.9,.8,.7,.6,.5,.42,.34,.27,.21,.15,.1,.06,.03,.012,.004]); T = T[T < min(S[-1], .96)-.004]; t = (np.log(.98/T)/np.log(.98/min(S[-1], .96)))**(1/np.clip(e+f*lm, .8, 6)); X, P = np.r_[X, t*x[-1]], np.r_[P, T]
+            H = -np.log(P); self.rate = max((H[-1]-H[-2])/(X[-1]-X[-2]), 1e-4)
+        else: q = min(4, len(x)); self.rate = max(np.polyfit(x[-q:], H[-q:], 1)[0] if q > 1 else 0, .5*H[-1]/x[-1], 1e-4)      # the ladder sets its own tail, within reason
+        self.x, self.S = X, P
     def ppf(self, u):
         s = 1-np.asarray(u); y = np.interp(-np.log(np.maximum(s, 1e-12)), -np.log(self.S), self.x)
         t = s < self.S[-1]; y[t] = self.x[-1] + (np.log(self.S[-1]/np.maximum(s[t], 1e-9)))**(1/self.k)/self.rate
         y[s > self.S[0]] = 0
         return y
 
+# How spread out a count is when only one line is quoted, from full Kalshi ladders: 0 is a Poisson, above it wider (negative binomial), below it narrower (binomial out of that many).
+SPREAD = {"rec":25, "pass_tds":-12, "tds":-20, "ints":10}
+
 class Count:
     """Market survival at each posted integer; a negative binomial fills gaps and the tail."""
-    def __init__(self, anchors, cap=30):
+    def __init__(self, anchors, stat=None, cap=30):
         s = monotone(anchors); w = {n: ww for n, _, ww in anchors}; n = np.array([a for a, _ in s]); p = np.array([b for _, b in s])
         W = np.array([w[i] for i in n])
         if len(n) == 1:
-            lo, hi = 1e-4, 40.
+            r = SPREAD.get(stat, 0); top = 40. if r >= 0 else -r*.999; lo, hi = 1e-4, top; at = lambda m, k: poisson.sf(k, m) if not r else nbinom.sf(k, r, r/(r+m)) if r > 0 else binom.sf(k, -r, m/-r)
             for _ in range(60):
-                m = (lo+hi)/2; lo, hi = (m, hi) if poisson.sf(n[0]-1, m) < p[0] else (lo, m)
-            fit = poisson.sf(np.arange(-1, cap), lo)
+                m = (lo+hi)/2; lo, hi = (m, hi) if at(m, n[0]-1) < p[0] else (lo, m)
+            fit = at(lo, np.arange(-1, cap))
         else:
             def f(t): r, m = np.exp(t); return (W*(nbinom.sf(n-1, r, r/(r+m))-p)**2).sum()
             t = min((minimize(f, [a, np.log(max(p.sum(), .2))], method="Nelder-Mead") for a in (.5, 2.5)), key=lambda o: o.fun).x
@@ -72,7 +81,7 @@ class Count:
         return (np.asarray(u)[:, None] >= 1-self.S[None, 1:]).sum(1).astype(float)
 
 def fit(stat, anchors):
-    return Yards(anchors, stat) if stat in YARDS else Count(anchors)
+    return Yards(anchors, stat) if stat in YARDS else Count(anchors, stat)
 
 class Negbin:
     """Catches with no market: a negative binomial around the expected number."""
