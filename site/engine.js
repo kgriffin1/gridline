@@ -214,7 +214,12 @@
     if (lockd.length === g.slots.length || !g.val) return lockd; const mine = new Set(lockd), L = top(g.ids.filter(i => P[i] && P[i].pos), g.slots, i => P[i].pos, i => mine.has(i) ? 1e4 : g.val[i] || 0); // nobody we forecast fits: use the other source's pick
     return lockd.every(i => L.includes(i)) ? L : lockd;
   }
+  /* Average of L = [[week, value]..] with its 95% range. Teams in the same week share players, so each week counts as one observation */
+  function weekly(L) {
+    const by = new Map(); for (const [w, v] of L) by.set(w, [...(by.get(w) || []), v]); const x = [...by.values()].map(a => a.reduce((s, v) => s + v, 0) / a.length), n = x.length, m = x.reduce((s, v) => s + v, 0) / (n || 1); if (n < 3) return { m, lo: null, hi: null, wk: x };
+    const T = [12.71, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], e = T[Math.min(n - 1, 17) - 1] * Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / (n - 1) / n); return { m, lo: m - e, hi: m + e, wk: x };
+  }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { rng, inGame, season, decisions, follow, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, season, decisions, follow, weekly, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

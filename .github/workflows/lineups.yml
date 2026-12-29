@@ -1,7 +1,9 @@
 name: Lineup test
 on:
+  schedule:            # after box scores are in; a week that is already done changes nothing
+    - cron: "23 16 * 1,9-12 2"
   workflow_dispatch:
-    inputs: { weeks: { description: "Weeks", default: "1-16" }, leagues: { description: "How many public leagues", default: "120" }, save: { description: "Publish the result", type: boolean, default: false } }
+    inputs: { save: { description: "Publish the result", type: boolean, default: true } }
 permissions: { contents: write }
 concurrency: { group: lineups, cancel-in-progress: false }
 jobs:
@@ -14,15 +16,18 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
+      - id: w            # every finished week; the league list is this season's, so stop once the data moves to the next one
+        run: python -c "import json;d=json.load(open('site/data/weeks.json'));w=sorted(map(int,d['wk']));print('weeks='+(f'{w[0]}-{w[-1]}' if d['season']==2026 and w else ''))" >> "$GITHUB_OUTPUT"
       - id: raw          # Sleeper's projections and the lineups stay in the workflow's own storage; only totals are published
+        if: steps.w.outputs.weeks != ''
         uses: actions/cache@v4
-        with: { path: raw, key: "lineups-${{ inputs.weeks }}-${{ inputs.leagues }}" }
-      - if: steps.raw.outputs.cache-hit != 'true'
-        env: { WEEKS: "${{ inputs.weeks }}", N: "${{ inputs.leagues }}" }
-        run: mkdir -p raw; python pipeline/lineups.py 2026 "$WEEKS" "$N" raw/lineups.json.gz
-      - run: 'curl -sI -H "Origin: https://kgriffin1.github.io" "https://api.sleeper.app/projections/nfl/2026/16?season_type=regular&position[]=QB" -g | grep -i "^HTTP\|access-control\|cache" || true'
-      - run: node pipeline/lineups.js raw/lineups.json.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
-      - if: inputs.save
+        with: { path: raw, key: "lineups-${{ steps.w.outputs.weeks }}-120" }
+      - if: steps.w.outputs.weeks != '' && steps.raw.outputs.cache-hit != 'true'
+        env: { WEEKS: "${{ steps.w.outputs.weeks }}" }
+        run: mkdir -p raw; python pipeline/lineups.py 2026 "$WEEKS" 120 raw/lineups.json.gz
+      - if: steps.w.outputs.weeks != ''
+        run: node pipeline/lineups.js raw/lineups.json.gz ${{ (github.event_name == 'schedule' || inputs.save) && 'site/data/lineups.json' || '' }}
+      - if: steps.w.outputs.weeks != '' && (github.event_name == 'schedule' || inputs.save)
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data/lineups.json

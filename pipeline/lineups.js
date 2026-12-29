@@ -21,13 +21,12 @@ function replay(slots, f, deep = 99) {
       T.forEach((t, k) => { const o = T.findIndex((u, j) => j !== k && u.m != null && u.m === t.m); if (o < 0 || best[k].length < slots.length || best[o].length < slots.length) return; const g = { slots, ids: t.ids, opp: best[o], val }, a = E.follow(g, W, P, C, 'ps'), b = E.follow(g, W, P, C, 'av'), y = sc(best[o]), z = sc(best[k]);
         R.push({ w, l, c: chance(a, best[o], P) - chance(best[k], best[o], P), a: win(sc(a), y), b: win(sc(b), y), z: win(z, y), pa: sc(a) - z, pb: sc(b) - z, n: a.filter(i => !best[k].includes(i)).length, short: slots.length - a.length, nof: best[k].filter(i => !P[i].has).length }); }); });
   }
-  const T95 = { 15: 2.131, 14: 2.145, 16: 2.12, 13: 2.16, 12: 2.179 }, est = k => { const wk = [...new Set(R.map(r => r.w))].map(w => avg(R.filter(r => r.w === w).map(k))), m = avg(wk), se = wk.length > 1 ? Math.sqrt(avg(wk.map(x => (x - m) ** 2)) * wk.length / (wk.length - 1) / wk.length) : 0, t = T95[wk.length - 1] || 2.2; return { m, lo: m - t * se, hi: m + t * se, wk }; };
-  const r3 = x => +x.toFixed(3), sea = e => [e.m * GAMES, e.lo * GAMES, e.hi * GAMES].map(r3), A = est(r => r.a - r.z), B = est(r => r.b - r.z), PA = est(r => r.pa), PB = est(r => r.pb);
+  const est = k => E.weekly(R.map(r => [r.w, k(r)]));
+  const r3 = x => x == null ? null : +x.toFixed(3), sea = e => [e.m, e.lo, e.hi].map(x => x == null ? null : r3(x * GAMES)), A = est(r => r.a - r.z), B = est(r => r.b - r.z), PA = est(r => r.pa), PB = est(r => r.pb);
   return { n: R.length, weeks: A.wk.length, wins: sea(A), avg: sea(B), pts: [PA.m, PA.lo, PA.hi].map(r3), ptsAvg: [PB.m, PB.lo, PB.hi].map(r3), claim: r3(avg(R.map(r => r.c)) * GAMES), tried: X.leagues.reduce((n, L) => n + L.reduce((k, T) => k + T.filter(t => t.m != null).length, 0), 0), swaps: r3(avg(R.map(r => r.n))), same: r3(avg(R.map(r => r.n ? 0 : 1))), byWeek: A.wk.map(x => r3(x * GAMES)), base: r3(avg(R.map(r => r.z))), short: r3(avg(R.map(r => r.short))), nof: r3(avg(R.map(r => r.nof))), miss: miss.map(m => r3(avg(m))), players: miss[0].length };
 }
 if (require.main === module) {
-  const half = { key: 'pts_half_ppr', ix: 1, step: 0 }, ppr = { key: 'pts_ppr', ix: 2, step: 1 }, t = Date.now(), main = replay(SL, half); console.log('headline', JSON.stringify(main), Date.now() - t, 'ms');
-  for (const [n, s, f, d] of [['14 deep', SL, half, 14], ['full PPR', SL, ppr], ['superflex', [...SL, 'SUPER_FLEX'], half], ['one flex', SL.slice(0, 7), half]]) console.log(n, JSON.stringify(replay(s, f, d)));
-  if (OUT) fs.writeFileSync(OUT, JSON.stringify({ season: X.season, first: Math.min(...X.weeks), last: Math.max(...X.weeks), leagues: X.leagues.length, games: GAMES, slots: SL, ...main }));
+  const half = { key: 'pts_half_ppr', ix: 1, step: 0 }, ppr = { key: 'pts_ppr', ix: 2, step: 1 }, rows = [['Half PPR, 2 flex', SL, half], ['Full PPR, 2 flex', SL, ppr], ['Half PPR, 1 flex', SL.slice(0, 7), half], ['Half PPR, superflex', [...SL, 'SUPER_FLEX'], half]].map(([n, s, f]) => { const r = replay(s, f); console.log(n, JSON.stringify(r)); return { name: n, n: r.n, wins: r.wins, pts: r.pts, claim: r.claim, same: r.same, swaps: r.swaps }; });
+  if (OUT) fs.writeFileSync(OUT, JSON.stringify({ season: X.season, first: Math.min(...X.weeks), last: Math.max(...X.weeks), leagues: X.leagues.length, games: GAMES, rows }));
 }
 module.exports = { replay, players };
