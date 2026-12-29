@@ -4,7 +4,7 @@ import numpy as np, pandas as pd
 from common import key, team
 from ladders import fit, blend, simulate, quantiles, YARDS, LEVELS, Negbin, Carries, PerCatch
 from usage import catches, fill
-import gamma_fallback as gf
+import gamma_fallback as gf, breakdown
 
 SKILL = ("QB","RB","WR","TE")
 NEED = {"QB":"pass_yds","RB":"rush_yds","WR":"rec_yds","TE":"rec_yds"}
@@ -57,8 +57,9 @@ def impute(pos, D, model, f=None, s=None):
     if "tds" not in D: m = reg("tds"); put("tds", m, pois(m))
     return E
 
-def from_props(quotes, roster, sched, model, now, form=None, market=None):
-    """market: every Kalshi quote, {(home team, player key): {stat: [(line, bid, ask)]}} from live.quotes; without it, the ones among quotes. They set the limits no line may leave."""
+def from_props(quotes, roster, sched, model, now, form=None, market=None, books_=None, trace=None):
+    """market: every Kalshi quote, {(home team, player key): {stat: [(line, bid, ask)]}} from live.quotes; without it, the ones among quotes. They set the limits no line may leave.
+    books_: what each sportsbook said (propline.quotes detail); trace: a dict to fill with where every stat came from, by player id (breakdown.py)."""
     P = {}
     for q in quotes:
         r = roster.find(q["player"], (q["away"], q["home"]))
@@ -69,25 +70,28 @@ def from_props(quotes, roster, sched, model, now, form=None, market=None):
         r, pos = v["r"], v["r"]["pos"]
         if NEED[pos] not in v["q"] and not ("rec_yds" in v["q"] or "rec" in v["q"]): continue
         if pos == "QB" and "pass_yds" not in v["q"]: continue
-        D, props, books = {}, [], {}
+        D, props, books, KB = {}, [], {}, {}
         for st, L in v["q"].items():
             if st in ("rec_yds", "rush_yds") and max(x["n"] for x in L) < 5: continue      # "over 0.5 yards" says whether he gets the ball, not how far he goes
             by = {}
             for x in L: by.setdefault(x["n"], []).append(x)
             an = lambda own: [(n, float(np.average([x["p"] for x in o], weights=[x["w"] for x in o])), sum(x["w"] for x in o)) for n, xs in by.items() if (o := [x for x in xs if ("books" not in x) == own])]
-            D[st] = fit(st, blend(an(True), an(False)))
-            for n in sorted(by):                              # sportsbook lines shape the forecast but are not listed (PropLine's terms)
+            KB[st] = an(True), an(False); D[st] = fit(st, blend(*KB[st]))
+            for n in sorted(by):                              # sportsbook lines shape the forecast; breakdown.py shows them
                 o = [x for x in by[n] if "books" not in x]
                 if o: props.append([st, n, round(float(np.average([x["p"] for x in o], weights=[x["w"] for x in o]))*100,1), "/".join(sorted({x["book"] for x in o})), o[0]["bid"], o[0]["ask"]])
             if any("books" in x for x in L): books[st] = max(x.get("books", 0) for x in L)
         b = base(sched, r, nm, pos, tm); est = impute(pos, D, model, (form or {}).get((key(nm), pos)), sched[tm])
         fr = (form or {}).get((key(nm), pos), {})
         if "fum" not in D and "fum" in fr: D.update({"fum": fit("fum", [(1, 1-np.exp(-fr["fum"]), 1)])} if pos == "QB" else {"fum_rate": fr["fum"]})
-        L_ = (market or {}).get((tm if sched[tm]["home"] else sched[tm]["opp"], key(nm))) or {st: [(x["n"], x["bid"], x["ask"]) for x in L if x.get("bid") is not None] for st, L in v["q"].items()}
-        X, means = simulate(pos, D, model, market=L_); mv, bn, ch = means.pop("move"), means.pop("bonus"), means.pop("chance")
+        hk = (tm if sched[tm]["home"] else sched[tm]["opp"], key(nm)); L_ = (market or {}).get(hk) or {st: [(x["n"], x["bid"], x["ask"]) for x in L if x.get("bid") is not None] for st, L in v["q"].items()}
+        X, means = simulate(pos, D, model, market=L_, lines={st: [n for n, _, _ in B] for st, (_, B) in KB.items()}); mv, bn, ch = means.pop("move"), means.pop("bonus"), means.pop("chance")
         for r_ in props: r_[2] = round(100*ch.get(r_[0], {}).get(r_[1], r_[2]/100), 1)      # the chance the forecast really uses, books included
         b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, books=books, mv=mv, bn=bn, car=round(fr.get("fum_n", 0)), stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
+        if trace is not None:
+            bk = (books_ or {}).get(hk) or {}
+            trace[b["id"]] = {st: breakdown.stat(st, *KB.get(st, ([], [])), L_.get(st, []), bk.get(st, {}), ch.get(st, {}), b["stats"][st], st not in KB) for st in b["stats"] if st in KB or L_.get(st) or bk.get(st)}
         out.append(b)
     return out
 

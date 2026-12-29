@@ -1,7 +1,9 @@
 """PropLine: sportsbook player props, blended with Kalshi. Needs the PROPLINE_KEY repository secret; without it this step is skipped.
-Their terms allow using the odds and showing single values, but not republishing the feed. So nothing raw is saved, and only the number of books reaches the site.
+Their terms (read December 29, 2026) allow showing prices in an app, public pages included, but not publishing the feed as a dataset. So nothing raw is saved in the repository; the app
+gets each book's main line for one player at a time, when a stat is tapped (breakdown.py).
 The key travels in a header, never in a web address, so it can't end up in an error message or a log."""
 import gzip, json, time, urllib.request, urllib.error
+from common import key as key_
 
 BASE = "https://api.prop-line.com/v1/sports/football_nfl"
 STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_pass_interceptions":"ints","player_fumbles_lost":"fum","player_anytime_td":"tds","player_2plus_td":"tds"}
@@ -18,6 +20,7 @@ SMALL, THIN = .02, .01                                   # books with no publish
 EXCHANGE = {"novig","prophetx"}
 SAME = {"ballybet":"betrivers","betparx":"betrivers","heritage":"jazzsports","lowvig":"betonlineag","dst_propbuilder":"betonlineag","bet99":"elabet","sevenbet":"elabet"}      # same odds under several names: counted once
 
+GONE = "Suspended or pulled"
 def share(b): return SHARE.get(b, THIN if b in EXCHANGE else SMALL)
 
 
@@ -50,39 +53,50 @@ def fetch(key, games, log):
             if "404" not in str(x): raise                 # a game with no props yet is fine, a refused key is not
     log["propline_games"] = len(out); return out
 
-def quotes(raw, names):
+def american(i): return round(100/i-100) if i <= .5 else -round(100*i/(1-i))
+
+def quotes(raw, names, detail=None):
     """Two-sided prices give each book's fair chance; its one-sided alternate lines are scaled to agree with them. A book with no two-sided line for a stat is ignored.
-    -> the same rows as Kalshi: away, home, player, stat, n (X >= n), p, w"""
-    acc = {}
+    -> the same rows as Kalshi: away, home, player, stat, n (X >= n), p, w
+    detail: a dict to fill with what each book said, {(home, player key): {stat: {book: entry}}}, left-out books and the reason included."""
+    acc, det = {}, {} if detail is None else detail; slot = lambda hm, pl, st: det.setdefault((hm, key_(pl or "")), {}).setdefault(st, {})
+    def note(hm, pl, st, bk, **e):
+        b = SAME.get(bk, bk); S = slot(hm, pl, st); o = S.get(b)
+        if o is None or (e.get("ps") and not o["ps"]) or (o["why"] == GONE and e["why"] != GONE): S[b] = dict(dict(n=None, o=None, u=None, p=None, ps={}, why=""), **e, also=o["also"] if o else [])
+        if bk != b and bk not in S[b]["also"]: S[b]["also"].append(bk)
     for ev in raw:
         aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
         if ev.get("live") or not aw or not hm: continue
         for bk in ev.get("bookmakers", []):
             dfs = bk.get("key") in SKIP
             if dfs and bk["key"] != "underdog": continue
-            L = {}
+            L, gone = {}, set()
             for m in bk.get("markets", []):
                 st = STAT.get(m.get("key"))
+                if st and m.get("suspended_at") and not dfs and not m.get("period") and not m.get("team"): gone.update((o.get("description") or m.get("description"), st) for o in m.get("outcomes", []))
                 if dfs and st != "fum": continue                                                                      # Underdog is the only one with fumble lines
                 if not st or m.get("period") or m.get("suspended_at") or m.get("team"): continue                       # full game, open lines only
                 for o in m.get("outcomes", []):
                     pt, pr, nm = o.get("point"), o.get("price"), str(o.get("name", "")).lower(); side = "o" if nm in ("over","yes") else "u" if nm in ("under","no") else None
                     if m["key"] in YESNO: pt = YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
                     if pt is None or not pr or abs(pr) < 100 or side is None: continue
-                    if o.get("last_seen_at") and m.get("last_update") and o["last_seen_at"][:16] < m["last_update"][:16]: continue   # pulled by the book
+                    if o.get("last_seen_at") and m.get("last_update") and o["last_seen_at"][:16] < m["last_update"][:16]: gone.add((o.get("description") or m.get("description"), st)); continue   # pulled by the book
                     n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1               # "50+" is 50 or more; over 49.5 is too
                     L.setdefault((o.get("description") or m.get("description"), st), {}).setdefault(n, {})[side] = implied(pr)
+            for pl, st in gone-set(L): note(hm, pl, st, bk["key"], why=GONE)
             for (pl, st), d in L.items():
                 g = {n: fair(v["o"], v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}; two = {n: d[n]["o"]**k for n, k in g.items()}
+                flat = st == "fum" and two and max(two.values()) > .35; at = min(two or d, key=lambda n: abs((two[n] if two else d[n].get("o", 1-d[n].get("u", .5)))-.5)); us = lambda s: american(d[at][s]) if s in d[at] and 0 < d[at][s] < 1 else None
+                if pl: note(hm, pl, st, bk["key"], n=at, o=us("o"), u=us("u"), p=two.get(at), why="A flat payout, not real odds" if flat else "" if two else "Only one side is quoted" if not any(len(v) == 2 for v in d.values()) else "The two sides don’t add up")
                 if not two or not pl: continue
-                if st == "fum" and max(two.values()) > .35: continue                                                  # a flat pick'em payout, not a chance of fumbling
+                if flat: continue                                                  # a flat pick'em payout, not a chance of fumbling
                 g = max(g[min(two, key=lambda n: abs(two[n]-.5))], 1)
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
                     if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append((n in two, p, SAME.get(bk["key"], bk["key"])))
     rows = []
     for (aw, hm, pl, st, n), v in acc.items():
-        two = any(t for t, _, _ in v); g = {}
+        two, S = any(t for t, _, _ in v), slot(hm, pl, st); g = {}
         for t, p, b in v:
             if t == two: g.setdefault(b, []).append(p)
         g = {b: sum(x)/len(x) for b, x in g.items()}
@@ -92,6 +106,12 @@ def quotes(raw, names):
             tot = sum(share(b) for b in g); p = sum(share(b)*p for b, p in g.items())/tot
         elif len(g) > 1: tot = sum(share(b) for b in g); p = min(g.values())      # one-sided long shots carry a big hidden cut, so the lowest price is the closest to fair
         else: continue                                    # and a single book's is not used at all
+        for b, p_ in g.items(): S[b]["ps"][n] = p_
         k = len(g)
         rows.append(dict(away=aw, home=hm, player=pl, stat=st, n=n, p=p, w=max(min(1, tot/.7), .02), bid=None, ask=None, book="Sportsbooks", books=k))
+    for P in det.values():
+        for S in P.values():
+            for e in S.values():
+                if not e["why"] and not e["ps"]: e["why"] = "Far from the other books, so probably stale"
+                elif not e["why"] and e["n"] not in e["ps"]: e["why"] = "This line was far from the other books, so only its other lines count"
     return rows

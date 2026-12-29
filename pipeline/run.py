@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, last_weeks, standin, hours, merge, utc, fp_ranks
-import export, usage, propline, state, views, xfp, live
+import export, usage, propline, state, views, xfp, live, breakdown
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -44,7 +44,7 @@ def main():
     season, week = sel; sched = schedule(G, season, week); keep = state.load(season, week, sched, now) or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"      # runs started by hand are always committed
     W = S.csv(f"{S.NFLVERSE}/rosters/roster_{season}.csv"); R = Roster(W); snap = f"data/snapshots/{season}/w{week:02d}/"; stamp = now.replace(":","")
     raw = attempt("kalshi", S.kalshi_raw, log)
-    q, market = [], {}
+    q, market, detail, trace = [], {}, {}, {}
     if raw:
         market = live.quotes(raw)
         if keep: S.save(f"{snap}kalshi-{stamp}.json.gz", raw)
@@ -64,7 +64,7 @@ def main():
     pk = (os.environ.get("PROPLINE_KEY") or "").strip()
     if pk:                                                # sportsbook props, blended with Kalshi for games still to be played
         nm = {v: t for t, v in FULL.items()}; inv = {t: v for v, t in nm.items()}; games = {(inv[s["opp"]], inv[t]) for t, s in sched.items() if s["home"] and s["ko"] > now}
-        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm), log, []); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
+        books = attempt("propline", lambda: propline.quotes(propline.fetch(pk, games, log), nm, detail), log, []); log["propline_quotes"] = len(books); log["propline_players_by_stat"] = {s: len({x["player"] for x in books if x["stat"] == s}) for s in sorted({x["stat"] for x in books})}; log["propline_players"] = len({x["player"] for x in books}); q += books
     ecr = attempt("rankings", lambda: S.csv(S.ECR), log); early = ecr is not None and last_weeks(ecr, sched)
     if early: log["rankings"] = "still last week's: using a stand-in"
     if ecr is not None:
@@ -72,13 +72,14 @@ def main():
         if keep: ecr.to_csv(_mk(f"{snap}rankings-{now[:10]}.csv.gz"), index=False)
     if not q and ecr is None: sys.exit("No odds and no rankings: keeping the last projections.")
     box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
-    pr = from_props(q, R, sched, model, now, form, market); ga = [] if ecr is None else from_ecr(standin(ecr, W, state.read(f"site/data/outlook/{season}-{week-1:02d}.json")) if early else ecr, R, sched, model, now)
+    pr = from_props(q, R, sched, model, now, form, market, detail, trace); ga = [] if ecr is None else from_ecr(standin(ecr, W, state.read(f"site/data/outlook/{season}-{week-1:02d}.json")) if early else ecr, R, sched, model, now)
     for x in ga:
         if early: x["old"] = 1
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=[] if early else ga, fp=fp_ranks(ecr, R, sched) if ecr is not None and not early else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
     attempt("espn_ids", lambda: json.dump({str(int(e)): str(int(s)) for e, s, q in zip(W.espn_id, W.sleeper_id, W.position) if pd.notna(e) and pd.notna(s) and q in ("QB","RB","FB","WR","TE","K")}, open("site/data/espn.json","w"), separators=(",",":")), log)
+    attempt("breakdown", lambda: breakdown.update(season, week, trace, json.load(open(path))["players"], now), log)
     attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
     if box is not None: print("xfp:", attempt("xfp", lambda: xfp.update(season, box, W, G), log))

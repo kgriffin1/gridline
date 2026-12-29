@@ -116,9 +116,9 @@ def inside(x, L, yards, tie):
         else: new.append(t[i-1]+u*(t[i]-t[i-1])*.999 if yards else np.full(m, t[i-1]))
     y = np.empty(N); y[o] = np.concatenate(new); return y
 
-def simulate(pos, dists, model, n=20000, seed=7, market=None):
+def simulate(pos, dists, model, n=20000, seed=7, market=None, lines=None):
     """Correlated stat lines -> {format: sorted points}; also returns {stat: [average, median]}, and under "chance" each quoted line's share of the simulations.
-    market: {stat: [(line, bid, ask)]}, every Kalshi quote there is, wide ones too. No line ends up outside its market."""
+    market: {stat: [(line, bid, ask)]}, every Kalshi quote there is, wide ones too. No line ends up outside its market. lines: {stat: [line]}, more lines to report the chance of."""
     M = {s: uncross(L) for s, L in (market or {}).items()}; r2 = np.random.default_rng(seed+1); lim = lambda s, x, tie=None: inside(x, M.get(s), s in YARDS, r2.random(n) if tie is None else tie)
     rng = np.random.default_rng(seed); w = model["within"][pos]; k = len(w["stats"])
     z = rng.standard_normal((n//2, k)); z = np.r_[z, -z]@np.linalg.cholesky(np.array(w["R"])).T; u = norm.cdf(z)
@@ -139,7 +139,7 @@ def simulate(pos, dists, model, n=20000, seed=7, market=None):
         us = model["usage"]; X["fum"] = dists["fum"].ppf(rng.random(n)) if "fum" in dists else rng.poisson(dists.get("fum_rate", us["fum_per_touch"][pos])*(np.maximum(g("rush_yds"), 0)/us["yds_per_carry"]+g("rec"))).astype(float); base = base-2*X["fum"]
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
     means = {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
-    means["chance"] = {s: {l[0]: float((X[s] >= l[0]-(.5 if s in YARDS else 0)).mean()) for l in L} for s, L in M.items() if s in X}
+    means["chance"] = {s: {l[0]: float((X[s] >= l[0]-(.5 if s in YARDS else 0)).mean()) for l in [*L, *((n,) for n in (lines or {}).get(s, []))]} for s, L in {**{s: [] for s in lines or {}}, **M}.items() if s in X}
     means["move"], means["bonus"] = parts(out["p4" if pos == "QB" else "half"], X)
     return out, means
 
