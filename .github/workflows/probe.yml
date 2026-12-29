@@ -10,8 +10,7 @@ jobs:
           python3 - <<'P'
           import urllib.request,re
           r=urllib.request.urlopen(urllib.request.Request("https://www.thefantasyfootballers.com/megalabowl/standings/",headers={"User-Agent":"gridline-lineup-test/1.0"}),timeout=60);h=r.read().decode("utf8","replace")
-          print(r.status,len(h),"rows",h.count("<tr"),"tables",re.findall(r"<table[^>]*>",h)[:4],"th",[re.sub("<[^>]+>","",x).strip() for x in re.findall(r"<th[^>]*>(.*?)</th>",h,re.S)][:20])
-          b=re.search(r"<tbody.*?</tr>",h,re.S)                       # layout only: every piece of text is masked
-          print(re.sub(r"(?<=>)([^<]+)(?=<)",lambda m:re.sub(r"\w","x",m.group(1)),re.sub(r'="([^"]*)"',lambda m:'="'+re.sub(r"\d","9",m.group(1))[:60]+'"',b.group(0)))[:1500] if b else "no body")
-          print([x for x in re.findall(r'(?:src|href)="([^"]*(?:megala|datatable|ajax)[^"]*)"',h,re.I)][:12]); print(set(re.findall(r"[\w/.:-]*(?:ajax|wp-json)[\w/.:-]*",h)) )
+          ks=re.findall(r'"([A-Za-z_]+)"\s*:',h);import collections;print(r.status,len(h),collections.Counter(ks).most_common(25))
+          i=max((m.start() for m in re.finditer(r"<script",h)),key=lambda i:h.find("</script>",i)-i);t=h[i:i+3000];d=re.search(r"\{[^{}]*\}",t)
+          print(re.sub(r"\w","x",t[:60]),"|",re.sub(r':\s*"([^"]*)"',lambda m:':"'+re.sub(r"[A-Za-z]","x",re.sub(r"\d","9",m.group(1)))+'"',d.group(0))[:900] if d else "no object")
           P
