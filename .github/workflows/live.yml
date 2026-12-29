@@ -1,24 +1,24 @@
 # Keeps time. GitHub's own timer often skips runs, so each run of this one starts the next, after waiting in an "environment" that has a wait timer
 # (Settings > Environments: "live" with 4 minutes, "hourly" with 55). Waiting uses no machine. Every run starts a full update when one is due.
 # From an hour before a kickoff until the games are over, a run stays on its machine and refreshes the odds every four minutes. It used to hand over after every refresh,
-# and on December 28, 2026 GitHub took 19 minutes to start one of them. Now it hands over about once an hour, and keeps refreshing until the next run is really going.
+# and on December 28, 2026 GitHub took 19 minutes to start one of them. Now it hands over about once an hour, straight to a run that skips the timer (wait: now), and keeps refreshing until that one is really going.
 name: Live odds and clock
 on:
   workflow_dispatch:
-    inputs: { wait: { description: "Which timer to wait on: live or hourly", type: choice, options: [live, hourly], default: live } }
+    inputs: { wait: { description: "Which timer to wait on: live, hourly, or now for none", type: choice, options: [live, hourly, now], default: live } }
 permissions: { contents: write, actions: write }
 jobs:
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 330
-    environment: { name: "${{ inputs.wait }}" }
+    environment: { name: "${{ inputs.wait != 'now' && inputs.wait || '' }}" }                # empty: no environment, so it starts at once
     env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
     steps:
       - name: Did the timer work?
         id: t
         run: |
           made=$(date -d "$(gh api repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID --jq .created_at)" +%s); waited=$(( $(date +%s) - made )); echo "Waited $waited seconds"
-          [ $waited -ge 150 ] && echo "timer=1" >> $GITHUB_OUTPUT || { echo "timer=0" >> $GITHUB_OUTPUT; echo "::notice::No wait timer on the '${{ inputs.wait }}' environment yet, so runs can't chain."; }
+          [ $waited -ge 150 ] || [ "${{ inputs.wait }}" = now ] && echo "timer=1" >> $GITHUB_OUTPUT || { echo "timer=0" >> $GITHUB_OUTPUT; echo "::notice::No wait timer on the '${{ inputs.wait }}' environment yet, so runs can't chain."; }
       - uses: actions/checkout@v4
         with: { ref: main }
       - uses: actions/setup-python@v5
@@ -37,7 +37,7 @@ jobs:
             if grep -q '^full=1' /tmp/o && [ $((t0-update)) -ge 900 ]; then gh workflow run update.yml --ref main && update=$t0 || true; fi
             grep -q '^next=live' /tmp/o || break                                   # no game on or about to start
             if [ -n "$nextrun" ]; then case "$(gh run view $nextrun --json status --jq .status || true)" in in_progress|completed) echo "Handed over to $nextrun"; break;; esac
-            elif [ "${{ steps.t.outputs.timer }}" = 1 ] && [ $((t0-begun)) -ge 3000 ]; then gh workflow run live.yml --ref main -f wait=live || true; sleep 10; nextrun=$(gh run list --workflow live.yml --limit 10 --json databaseId,status --jq "[.[]|select(.status!=\"completed\" and .databaseId!=$GITHUB_RUN_ID)][0].databaseId // empty" || true); fi
+            elif [ "${{ steps.t.outputs.timer }}" = 1 ] && [ $((t0-begun)) -ge 3000 ]; then gh workflow run live.yml --ref main -f wait=now || true; sleep 10; nextrun=$(gh run list --workflow live.yml --limit 10 --json databaseId,status --jq "[.[]|select(.status!=\"completed\" and .databaseId!=$GITHUB_RUN_ID)][0].databaseId // empty" || true); fi
             s=$((240-$(date +%s)+t0)); [ $s -gt 0 ] && sleep $s || true
           done
           echo "$last" >> $GITHUB_OUTPUT
