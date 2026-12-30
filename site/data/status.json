@@ -1,32 +1,32 @@
 {
- "at": "2026-12-30T20:22Z",
+ "at": "2026-12-30T23:09Z",
  "week": 17,
- "props": 225,
- "rankings": 310,
+ "props": 228,
+ "rankings": 312,
  "sources": {
   "kalshi": "ok",
-  "kalshi_quotes": 2060,
-  "propline_requests_left": 269,
+  "kalshi_quotes": 2148,
+  "propline_requests_left": 201,
   "propline_games": 16,
   "propline": "ok",
-  "propline_quotes": 10773,
+  "propline_quotes": 10944,
   "propline_players_by_stat": {
    "fum": 17,
    "ints": 62,
    "pass_tds": 66,
    "pass_yds": 69,
-   "rec": 387,
-   "rec_yds": 392,
-   "rush_yds": 194,
-   "tds": 347
+   "rec": 389,
+   "rec_yds": 394,
+   "rush_yds": 196,
+   "tds": 343
   },
-  "propline_players": 594,
+  "propline_players": 593,
   "rankings": "ok",
   "box_scores": "ok",
   "kicker_defense_stats": "ok",
   "quarterbacks_faced": "ok",
   "kicker_defense": "ok",
-  "kickers_and_defenses": 65,
+  "kickers_and_defenses": 64,
   "espn_ids": "ok",
   "breakdown": "ok",
   "views": "ok",
@@ -39,69 +39,21 @@
   "grading": "ok"
  },
  "coverage": {
-  "MIN-NYJ": {
-   "pass_yds": 1,
+  "ATL-NO": {
+   "pass_yds": 0,
    "pass_tds": 1,
    "rush_yds": 4,
-   "rec_yds": 11,
+   "rec_yds": 9,
    "rec": 0,
    "tds": 16
   },
-  "LA-TB": {
+  "DEN-NE": {
    "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 12,
-   "rec": 0,
-   "tds": 18
-  },
-  "PIT-TEN": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 7,
-   "rec": 0,
-   "tds": 16
-  },
-  "ARI-LV": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 3,
-   "rec_yds": 7,
-   "rec": 0,
-   "tds": 18
-  },
-  "BUF-MIA": {
-   "pass_yds": 0,
    "pass_tds": 2,
    "rush_yds": 4,
-   "rec_yds": 10,
+   "rec_yds": 12,
    "rec": 0,
-   "tds": 16
-  },
-  "JAX-WAS": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 6,
-   "rec": 0,
-   "tds": 19
-  },
-  "CHI-DET": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 3,
-   "rec_yds": 10,
-   "rec": 0,
-   "tds": 15
-  },
-  "DAL-NYG": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 5,
-   "rec": 0,
-   "tds": 20
+   "tds": 17
   },
   "PHI-SF": {
    "pass_yds": 1,
@@ -111,19 +63,27 @@
    "rec": 0,
    "tds": 15
   },
-  "DEN-NE": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 12,
-   "rec": 0,
-   "tds": 17
-  },
-  "CLE-IND": {
+  "BAL-CIN": {
    "pass_yds": 2,
    "pass_tds": 2,
    "rush_yds": 6,
-   "rec_yds": 11,
+   "rec_yds": 14,
+   "rec": 14,
+   "tds": 22
+  },
+  "ARI-LV": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 3,
+   "rec_yds": 7,
+   "rec": 0,
+   "tds": 18
+  },
+  "CAR-SEA": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 4,
+   "rec_yds": 7,
    "rec": 0,
    "tds": 15
   },
@@ -135,13 +95,21 @@
    "rec": 0,
    "tds": 19
   },
-  "BAL-CIN": {
+  "PIT-TEN": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 5,
+   "rec_yds": 7,
+   "rec": 0,
+   "tds": 16
+  },
+  "CLE-IND": {
    "pass_yds": 2,
    "pass_tds": 2,
    "rush_yds": 6,
-   "rec_yds": 13,
-   "rec": 13,
-   "tds": 22
+   "rec_yds": 11,
+   "rec": 0,
+   "tds": 15
   },
   "GB-HOU": {
    "pass_yds": 0,
@@ -151,21 +119,53 @@
    "rec": 0,
    "tds": 0
   },
-  "CAR-SEA": {
+  "BUF-MIA": {
+   "pass_yds": 0,
+   "pass_tds": 2,
+   "rush_yds": 4,
+   "rec_yds": 10,
+   "rec": 0,
+   "tds": 16
+  },
+  "MIN-NYJ": {
+   "pass_yds": 1,
+   "pass_tds": 1,
+   "rush_yds": 4,
+   "rec_yds": 11,
+   "rec": 0,
+   "tds": 16
+  },
+  "DAL-NYG": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 5,
+   "rec": 0,
+   "tds": 20
+  },
+  "CHI-DET": {
    "pass_yds": 2,
    "pass_tds": 2,
    "rush_yds": 4,
-   "rec_yds": 7,
+   "rec_yds": 11,
    "rec": 0,
-   "tds": 15
+   "tds": 16
   },
-  "ATL-NO": {
-   "pass_yds": 0,
-   "pass_tds": 1,
-   "rush_yds": 3,
-   "rec_yds": 8,
+  "JAX-WAS": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 6,
+   "rec": 5,
+   "tds": 20
+  },
+  "LA-TB": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 5,
+   "rec_yds": 12,
    "rec": 0,
-   "tds": 15
+   "tds": 18
   }
  }
 }
