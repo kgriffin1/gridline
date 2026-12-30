@@ -48,7 +48,7 @@ def score(p, pos, m):
     rp = R.rusher_player_id.map(pos).fillna("RB").to_numpy(str); kn = (R.qb_kneel.fillna(0) == 1).to_numpy(); R["xyds"] = np.where(kn, -1., np.clip(f("ryd", rush_x(R, rp)), -1, R.yardline_100)); R["xtd"] = np.where(kn, 0, logit(f("rutd", rutd_x(R, rp))))
     return T, R
 
-VERSION = 3
+VERSION = 4
 BOX = dict(rec="receptions", ry="receiving_yards", rt="receiving_tds", uy="rushing_yards", ut="rushing_tds", cmp="completions", py="passing_yards", pt="passing_tds", int="passing_interceptions", fl="fumbles_lost_total", fa="fumbles_total", fp="passing_first_downs", fu="rushing_first_downs", fr="receiving_first_downs", st="special_teams_tds")
 BIG = dict(c100=("receiving_yards",100,200), c200=("receiving_yards",200,1e9), r100=("rushing_yards",100,200), r200=("rushing_yards",200,1e9), p300=("passing_yards",300,400), p400=("passing_yards",400,1e9))
 
@@ -83,11 +83,15 @@ def forecast(p, box, roster, season, games, snaps, m, w):
     # outlook files, for trades: everyone's forecast after each week, so a trade can also be tried as of an earlier week
     sl = {a: str(int(b)) for a, b in zip(roster.gsis_id, roster.sleeper_id) if pd.notna(a) and pd.notna(b)}; reg = games[(games.season == season)&(games.game_type == "REG")]; sch = {}
     for h, a, k in zip(reg.home_team, reg.away_team, reg.week): sch.setdefault(h, {})[int(k)] = a; sch.setdefault(a, {})[int(k)] = h
+    PT = np.array([ros.PPR[k] for k in ros.STATS]); got = {(sl.get(i), int(k)): v for i, k, v in zip(D.player_id, D.week, ros.points(D))}; past = []
     for k in range(3, min(w, ros.END-1)+1):
-        f = f"{OUTLOOK}/{season}-{k:02d}.json"
-        if k < w and os.path.exists(f): continue
-        F = ros.features(D, k, prev, True); A = ros.predict_all(F, M); tm = D[D.week <= k].sort_values("week").groupby("player_id").team.last(); os.makedirs(OUTLOOK, exist_ok=True)
-        json.dump(dict(season=season, after=k, stats=[*ros.STATS, "two"], games=sch, players={sl[i]: [F.pos[i], tm[i], int(F.gone[i]), int(F.g[i]), [round(d.get(s, 0), 2) for s in ros.STATS]+[round(two(d), 3)]] for i, d in A.items() if i in sl}), open(f, "w"), separators=(",",":"))
+        f = f"{OUTLOOK}/{season}-{k:02d}.json"; o = json.load(open(f)) if k < w and os.path.exists(f) else None
+        if o is None:
+            F = ros.features(D, k, prev, True); A = ros.predict_all(F, M); tm = D[D.week <= k].sort_values("week").groupby("player_id").team.last(); os.makedirs(OUTLOOK, exist_ok=True)
+            o = dict(season=season, after=k, stats=[*ros.STATS, "two"], games=sch, players={sl[i]: [F.pos[i], tm[i], int(F.gone[i]), int(F.g[i]), [round(d.get(s, 0), 2) for s in ros.STATS]+[round(two(d), 3)]] for i, d in A.items() if i in sl})
+        if "mx" not in o:                                  # how each opponent left on the schedule changes a forecast, from lines and results up to week k
+            o["mx"] = ros.matchups(games, season, k, pd.DataFrame(past, columns=["week","opp","pos","m","y"])); json.dump(o, open(f, "w"), separators=(",",":"))
+        past += [(k+1, sch.get(v[1], {}).get(k+1), v[0], float(np.dot(v[4][:len(PT)], PT)), got[i, k+1]) for i, v in o["players"].items() if (i, k+1) in got]
     P = ros.predict(ros.features(D, w, prev), M) if w < ros.END and left else {}
     for d in P.values(): d["two"] = two(d)
     return P, left, M["z"]

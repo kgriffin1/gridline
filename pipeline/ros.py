@@ -64,3 +64,25 @@ def predict(F, model):
             y = b+d[list(w)].to_numpy(float)@np.array(list(w.values()))
             for i, v in zip(d.index, y): out.setdefault(i, {})[k] = round(max(float(v), 0), 3)
     return out
+
+# Who is left on the schedule. A player's forecast for one game is multiplied by 1 + a x (the opponent's defense, from betting lines) + b x (home or away) + c x (what it gave up to his position, against forecast).
+# Fitted on 2019-2026, always from what was known at the time: research/matchups.md. A correction for easy or hard schedules already played didn't help.
+FACE = {"QB":(.69,.05,.47), "RB":(.56,.04,.62), "WR":(.53,.03,.40), "TE":(.55,.03,.60)}; STEADY = {"QB":240, "RB":480, "WR":600, "TE":280}
+
+def ratings(games, season, w, half=6., carry=.35, pull=2.):
+    """Points above average each defense gives up, going by the points Vegas expected from its opponents up to week w. A line six weeks old counts half; last season's count 35% and fade too. -> ({team: points}, home edge)"""
+    g = games[(games.game_type == "REG")&(((games.season == season)&(games.week <= w))|(games.season == season-1))].dropna(subset=["total_line","spread_line"])
+    d = pd.concat([pd.DataFrame(dict(now=g.season == season, week=g.week, t=g[a], o=g[b], h=s/2, y=(g.total_line+s*g.spread_line)/2)) for a, b, s in (("home_team","away_team",1), ("away_team","home_team",-1))]); T = sorted(set(d.t)); ix = {t: i for i, t in enumerate(T)}; n = len(T)
+    v = np.where(d.now, .5**((w-d.week)/half), carry*.5**((18-d.week)/half)); X = np.zeros((len(d), 2*n+1)); k = np.arange(len(d)); X[k, d.t.map(ix)] = 1; X[k, n+d.o.map(ix).to_numpy()] = 1; X[:, 2*n] = d.h
+    A = X.T@(X*v[:, None]); A[range(2*n), range(2*n)] += pull; b = np.linalg.solve(A, X.T@(v*(d.y-np.average(d.y, weights=v)))); return {t: float(b[n+i]) for t, i in ix.items()}, float(b[2*n])
+
+def given(F, w, half=8.):
+    """How much more than forecast each defense allowed a position. F: rows of week, opp, pos, m (forecast after the week before, PPR) and y (points). -> {(defense, position): share}"""
+    d = F[(F.week <= w)&(F.m >= F.pos.map(LEAST))]; v = .5**((w-d.week)/half); g = d.assign(a=v*(d.y-d.m), b=v*d.m).groupby(["opp","pos"])[["a","b"]].sum(); return {k: r.a/(r.b+STEADY[k[1]]) for k, r in g.iterrows()}
+
+def matchups(games, season, w, F):
+    """Every team's games after week w: {team: {week: [QB, RB, WR, TE], in percent of his usual forecast}}"""
+    D, _ = ratings(games, season, w); G = given(F, w); g = games[(games.game_type == "REG")&(games.season == season)&(games.week > w)]; out = {}
+    for h, a, k in zip(g.home_team, g.away_team, g.week):
+        for t, o, x in ((h, a, .5), (a, h, -.5)): out.setdefault(t, {})[int(k)] = [round(100*float(np.clip(1+c[0]*D.get(o, 0)/22.5+c[1]*x+c[2]*G.get((o, p), 0), .8, 1.2)), 1) for p, c in FACE.items()]
+    return out
