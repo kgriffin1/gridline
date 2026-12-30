@@ -81,14 +81,15 @@ def main():
     attempt("espn_ids", lambda: json.dump({str(int(e)): str(int(s)) for e, s, q in zip(W.espn_id, W.sleeper_id, W.position) if pd.notna(e) and pd.notna(s) and q in ("QB","RB","FB","WR","TE","K")}, open("site/data/espn.json","w"), separators=(",",":")), log)
     attempt("breakdown", lambda: breakdown.update(season, week, trace, json.load(open(path))["players"], now), log)
     attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)
-    attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", sched), log)
+    attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", season, week), log)
     if box is not None: print("xfp:", attempt("xfp", lambda: xfp.update(season, box, W, G), log))
     rebuilt = attempt("history", lambda: catch_up(season, week, G, model, box), log); print("rebuilt", rebuilt); keep = keep or bool(rebuilt)
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
-        A = actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G); export.current(path, model, "site/data/current.json", G, A); export.accuracy(glob.glob("data/projections/*.json"), A, "site/data/accuracy.json")
+        A = actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G); export.current(path, model, "site/data/current.json", G, A)
         snaps = attempt("snap_counts", lambda: S.csv(f"{S.NFLVERSE}/snap_counts/snap_counts_{season}.csv"), log); export.weeks(glob.glob(f"data/projections/{season}-*.json"), A, snaps, G, "site/data/weeks.json")
+        attempt("sleeper_misses", lambda: export.misses(f"data/sleeper_miss/{season}.json", glob.glob(f"data/projections/{season}-*.json"), json.load(open("site/data/weeks.json")), A, S.sleeper_week), log); export.accuracy(glob.glob("data/projections/*.json"), A, "site/data/accuracy.json")
         subprocess.run(["node","pipeline/backtest_matchups.js"], check=True)
     export.current(path, model, "site/data/current.json", G); attempt("grading", grade, log);
     json.dump(dict(at=now, week=week, props=len(pr), rankings=len(ga), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)

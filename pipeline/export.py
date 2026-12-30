@@ -16,7 +16,7 @@ FM = {"std":"std","half":"half","ppr":"ppr","p4":"half","p6":"half6","all":"half
 def accuracy(files, A, out):
     idx = {}
     for r in A.itertuples(): idx[(r.season, r.week, r.key, r.position)] = r
-    rows = []; cur = {}
+    rows = []; cur = {}; SM = {f[-9:-5]: json.load(open(f)) for f in glob.glob("data/sleeper_miss/*.json")}      # Sleeper's misses by season and week
     for f in sorted(files):
         d = json.load(open(f)); s, w = d["season"], d["week"]
         B = [p for p in d["players"] if "Sportsbooks" in p.get("book","")]; K = [p for p in d["players"] if "Kalshi" in p.get("book","") and "Sportsbooks" not in p["book"]]; F = [p for p in d["players"] if p["src"]=="props" and "Kalshi" not in p["book"] and "Sportsbooks" not in p["book"]]; live = {p["id"] for p in F}
@@ -28,8 +28,20 @@ def accuracy(files, A, out):
                 g = {}
                 for k, q in p["q"].items():
                     y = float(getattr(a, FM[k])); mine = src>1 or (src==0 and p["id"] in live) or (src==1 and p["id"] in used); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2)]+([round(spread(q),1)] if mine else [])      # the app's own forecast also carries its spread, the yardstick for Z
-                rows.append([s, w, p["name"], p["pos"], src, int(mine), p.get("yahoo"), g])
+                rows.append([s, w, p["name"], p["pos"], src, int(mine), SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src==0 else None, g])
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
+
+def misses(path, files, done, A, fetch):
+    """How far off Sleeper's own projections were, once per finished week, for the comparison on the Accuracy tab: week -> id -> miss in half PPR. The projections themselves aren't kept."""
+    from sources import sleeper_points
+    have = json.load(open(path)) if os.path.exists(path) else {}; idx = {(r.week, r.key, r.position): r.half for r in A[A.season==done["season"]].itertuples()}
+    for f in sorted(files):
+        d = json.load(open(f)); w = str(d["week"])
+        if w in have or w not in done["wk"]: continue
+        P = sleeper_points(fetch(d["season"], d["week"])); L = {p["id"]: p for p in d["players"]+d.get("fanduel", []) if p["pos"] in ("QB","RB","WR","TE")}
+        have[w] = {i: round(abs(float(idx[(int(w), key(p["name"]), p["pos"])])-P[i]), 1) for i, p in L.items() if i in P and (int(w), key(p["name"]), p["pos"]) in idx}
+        os.makedirs(os.path.dirname(path), exist_ok=True); json.dump(have, open(path, "w"), separators=(",",":"))
+    return {w: len(v) for w, v in have.items()}
 
 def current(path, model, out, G, A=None):
     d = json.load(open(path)); d.pop("gamma_all", None); d.pop("fanduel", None)
@@ -69,6 +81,8 @@ def weeks(files, A, snaps, G, out):
             pl[p["id"]] = [p["name"], p["pos"]]
             T[p["id"]] = [p["team"], p["opp"], p.get("slot") or 1, int(p["pos"]=="DST" or k in on or (k, p["pos"]) in box), [round(float(v),2) for v in m], [round(spread(p["q"].get(x) or p["q"]["half"]),2) for x in F],
                           None if st.get("ints") is None else round(st["ints"],2), None if st.get("fum") is None else round(st["fum"],3), None if "pass_yds" not in st and "rec_yds" not in st else [round(st.get(x) or 0) for x in ("pass_yds","rush_yds","rec_yds")]+[round(st.get("tds") or 0, 2)]]
+        depth = {}
+        for i in sorted(T, key=lambda i: (not T[i][3], T[i][2])): g = (T[i][0], pl[i][1]); depth[g] = T[i][2] = depth.get(g, 0)+1      # a late scratch gives up his depth spot to the next man
         near = lambda i, v: T[i][3] and abs((T[i][4]+[0,0])[{"QB":0,"K":0,"DST":0}.get(pl[i][1], 1)]-v[0]) < .15      # left out: the kickoff forecast says the same
         vw[w], open_ = {}, set()                          # once a player has a stored view, every later one is stored too, so the app never falls back to a stale one
         for t, L in sorted(V.items()):

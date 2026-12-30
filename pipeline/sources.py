@@ -118,22 +118,25 @@ def np_log(x):
 
 def csv(url): return pd.read_csv(io.BytesIO(get(url)[0]), low_memory=False)
 
-SLEEPER = "https://api.sleeper.app/v1/players/nfl"
+WEEKLY = "https://api.sleeper.app/projections/nfl/{}/{}?season_type=regular&"+"&".join("position[]="+p for p in ("QB","RB","WR","TE","K","DEF"))
 
-def status_due(last, now, kickoffs):
-    """Sleeper asks for at most one call a day to this endpoint. On a game day, spend it after the first game's inactives are out."""
-    if not last: return True
-    et = lambda t: t.tz_convert("America/New_York").date()
-    if et(last) == et(now): return False
-    today = [k for k in kickoffs if et(k) == et(now)]
-    return not today or now >= min(today)-pd.Timedelta(minutes=100) or now-last > pd.Timedelta(hours=34)
+def sleeper_week(season, week):
+    """Sleeper's own weekly projections, with every player's injury status as of the last ten minutes. The full player file has the same statuses, but Sleeper asks for no more than one call a day to that one."""
+    d = json.loads(get(WEEKLY.format(season, week))[0]); assert len(d) > 1000, "short answer"; return d
 
-def sleeper_status(path, sched):
-    now = pd.Timestamp.now("UTC"); old = json.load(open(path)) if os.path.exists(path) else {}
-    if not status_due(pd.Timestamp(old["at"]) if old.get("at") else None, now, [pd.Timestamp(s["ko"]) for s in sched.values()]): return
-    d = json.loads(get(SLEEPER)[0]); assert len(d) > 2000, "short answer"
-    st = {i: [p["injury_status"], p.get("injury_body_part") or ""] for i, p in d.items() if p and p.get("injury_status") and p.get("position") in ("QB","RB","FB","WR","TE","K")}
+def sleeper_status(path, season, week, rows=None):
+    """Who is hurt, read again on every update: id -> [status, body part]"""
+    now = pd.Timestamp.now("UTC"); st = {}
+    for x in rows or sleeper_week(season, week):
+        p = x.get("player") or {}
+        if p.get("injury_status") and p.get("position") != "DEF": st[str(x["player_id"])] = [p["injury_status"], p.get("injury_body_part") or ""]
+    assert len(st) > 20, "hardly anyone hurt: the format may have changed"
     json.dump({"at": now.strftime("%Y-%m-%dT%H:%MZ"), "st": st}, open(path, "w"), separators=(",", ":"))
+
+HALF = dict(pass_yd=.04, pass_td=4, pass_int=-1, pass_2pt=2, rush_yd=.1, rush_td=6, rush_2pt=2, rec=.5, rec_yd=.1, rec_td=6, rec_2pt=2, fum_lost=-2)
+def sleeper_points(rows):
+    """Sleeper's projection for each player in half PPR with 4-point passing touchdowns"""
+    o = {str(x["player_id"]): sum(v*((x.get("stats") or {}).get(k) or 0) for k, v in HALF.items()) for x in rows}; return {i: v for i, v in o.items() if v > 0}
 
 def box_scores(season):
     """This season's and last season's player box scores, for recent usage."""
