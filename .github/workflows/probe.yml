@@ -1,0 +1,47 @@
+name: Probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q -r requirements.txt
+      - env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
+        working-directory: pipeline
+        run: |
+          python - <<'P'
+          # does PropLine carry the same Kalshi strikes we read directly? counts only
+          import collections, os
+          import sources as S, propline as L
+          from common import key
+          from run import FULL
+          nm = {v: t for t, v in FULL.items()}; log = {}; k = os.environ["PROPLINE_KEY"].strip()
+          D = {(q["home"], key(q["player"]), q["stat"], int(q["n"])): (q["bid"]+q["ask"])/2 for q in S.kalshi_quotes(S.kalshi_raw()) if q["bid"] is not None}
+          ev = L.call("/events", k, log); ev = ev.get("events", ev.get("data", [])) if isinstance(ev, dict) else ev
+          P, books, side, live = {}, collections.Counter(), collections.Counter(), 0
+          for e in ev:
+              if e.get("home_team") not in nm: continue
+              try: o = L.call(f"/events/{e['id']}/odds?markets={','.join(sorted(L.STAT))}", k, log)
+              except RuntimeError: continue
+              live += bool(o.get("live"))
+              for b in o.get("bookmakers", []):
+                  books[b["key"]] += sum(len(m.get("outcomes", [])) for m in b.get("markets", []))
+                  if b["key"] != "kalshi": continue
+                  for m in b.get("markets", []):
+                      st = L.STAT.get(m.get("key"))
+                      if not st or m.get("period") or m.get("team"): continue
+                      for x in m.get("outcomes", []):
+                          pt = x.get("point"); s = str(x.get("name", "")).lower(); side[(st, s, str(m.get("line_type")))] += 1
+                          if m["key"] in L.YESNO: pt = L.YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
+                          if pt is None or not x.get("price") or s not in ("over", "yes"): continue
+                          n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1; P[(nm[e["home_team"]], key(x.get("description") or m.get("description") or ""), st, n)] = L.implied(x["price"])
+          both = set(D) & set(P); c = lambda A: dict(collections.Counter(a[2] for a in A))
+          print("events", len(ev), "live", live, "requests left", log); print("direct strikes", len(D), c(D)); print("PropLine's Kalshi strikes", len(P), c(P)); print("in both", len(both), c(both))
+          if both: d = sorted(abs(D[x]-P[x]) for x in both); print("price gap: median", round(d[len(d)//2], 3), "90th", round(d[int(.9*len(d))], 3))
+          print("rows per book", books.most_common(40)); print("kinds", side.most_common(12))
+          P
