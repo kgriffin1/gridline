@@ -4,7 +4,7 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, last_weeks, standin, hours, merge, utc, fp_ranks
-import export, usage, propline, state, views, xfp, live, breakdown, kdst
+import export, usage, propline, state, views, xfp, live, breakdown, kdst, gamma_fallback as gf
 from ladders import LEVELS
 from build_history import catch_up
 
@@ -80,8 +80,10 @@ def main():
     qbs = None if box is None else attempt("quarterbacks_faced", lambda: kdst.faced(kdst.record(box, season), pr+[x for x in ga if x["id"] not in {p["id"] for p in pr}], W, {i for i, v in (state.read("site/data/sleeper.json").get("st") or {}).items() if v[0] not in ("Questionable","Probable")}), log)
     if KD is not None: log["kickers_and_defenses"] = attempt("kicker_defense", lambda: kdst.apply(ga, KD, G, season, week, kdst.load(), LEVELS, qbs), log)
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
-    merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=[] if early else [x for x in ga if x["src"]=="gamma"], fp=fp_ranks(ecr, R, sched) if ecr is not None and not early else None,
-          covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
+    covered = {t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")}      # his game has fresh lines but he has none: trust the rankings, not an old line, and mark him down
+    alone = [gf.skipped(x, hours(now, x["ko"])) if x["team"] in covered else x for x in ga if x["id"] not in have]
+    merge(path, season, week, pr+alone, sched, now, live=ecr is not None and bool(q), gamma_all=[] if early else [x for x in ga if x["src"]=="gamma"], fp=fp_ranks(ecr, R, sched) if ecr is not None and not early else None,
+          covered=covered)
     attempt("espn_ids", lambda: json.dump({str(int(e)): str(int(s)) for e, s, q in zip(W.espn_id, W.sleeper_id, W.position) if pd.notna(e) and pd.notna(s) and q in ("QB","RB","FB","WR","TE","K")}, open("site/data/espn.json","w"), separators=(",",":")), log)
     attempt("breakdown", lambda: breakdown.update(season, week, trace, json.load(open(path))["players"], now), log)
     attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)

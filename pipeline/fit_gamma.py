@@ -27,12 +27,4 @@ E=pd.concat([a1,b]).drop_duplicates(['season','week','player_name','pos']);E['te
 E['key']=np.where(E.pos=='DST','dst'+E.team.astype(str),E.player_name.map(key))
 M=E.merge(A[A.position.isin(['QB','RB','WR','TE','K','DST'])],left_on=['season','week','key','pos'],right_on=['season','week','key','position'],suffixes=('','_a'))
 print(M.groupby(['season','pos']).size().unstack());print('unmatched top-24 2026',E[(E.season==2026)&(E.ecr<20)].merge(M[['season','week','key']],how='left',indicator=True).query("_merge=='left_only'").groupby('pos').size().to_dict())
-import gamma_fallback as GF
-M=M[M.ecr<=M.pos.map(GF.CUT)].dropna(subset=['ecr','sd']);model=json.load(open('app/data/model.json'));model['gamma']={};rep=[]
-for pos in GF.CUT:
-  m=M[M.pos==pos];tr=m[m.season<2026];te=m[m.season==2026]                       # 2026 stays held out
-  for f in ['std','half','ppr','std6','half6','ppr6']:
-    if (pos!='QB' and f.endswith('6')) or (pos in('QB','K','DST') and f not in('half','half6')) or (f=='half6' and pos!='QB'): continue
-    p=GF.fit(pos,tr.ecr.values,tr.sd.values,tr[f].values);model['gamma'][f'{pos}_{f}']=p;mu,k=GF.params(p,te.ecr.values,te.sd.values);u=gamma.cdf(np.maximum(te[f]+p['shift'],0),k,scale=mu/k)
-    rep.append((pos,f,len(tr),len(te),(te[f]-mu+p['shift']).mean(),((u>.1)&(u<.9)).mean(),(te[f]-mu+p['shift']).abs().mean()))
-print(pd.DataFrame(rep,columns='pos fmt ntr nte bias in80 mae'.split()).round(3).to_string());json.dump(model,open('app/data/model.json','w'));E.to_pickle('work/ecr.pkl');M.to_pickle('work/M2.pkl')
+E.to_pickle('work/ecr.pkl');M.to_pickle('work/M2.pkl')      # fit_curve.py takes it from here
