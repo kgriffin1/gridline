@@ -9,7 +9,7 @@ Players with a FantasyPros rank and a box score. Each season 2022-2026 forecast 
 | WR | 7,263 | 6.065 | 6.164 (-5.7) | 6.163 (-5.9) | 6.069 (-0.5) | 6.065 (0.0) |
 | TE | 3,296 | 5.020 | 5.073 (-2.4) | 5.071 (-2.3) | 5.014 (+0.2) | 5.010 (+0.8) |
 
-Same picture in standard and full PPR and among low-ranked players only. One of the eight extra checks with the rank (backs, standard scoring, lasso) reached t = 2.2, for 0.3% off the miss.
+Same picture in standard and full PPR and among low-ranked players only. One of the 14 extra checks with the rank (backs, standard scoring, lasso) reached t = 2.2, for 0.3% off the miss.
 Inputs: usage at half-lives of 3 and 8 games, target/carry/air-yard shares, games played, team quarterback's record, recent shares of teammates without a rank this week, implied points, home, wind; opponent: what the defense allowed to the position and overall, half-life 6 games.
 
 Opponent: the Vegas step on top of the rank helps backs (t = 3.6, 5 of 5 seasons), receivers (1.9), quarterbacks (1.7), tight ends (0.6). What the defense allowed adds nothing on top.
