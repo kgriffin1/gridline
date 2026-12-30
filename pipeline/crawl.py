@@ -20,16 +20,16 @@ def get(u, d=None):
     except Exception as e: why.update([f"call failed: {type(e).__name__} {getattr(e, 'code', '')}"]); return d
 
 def season(l, weeks):
-    """One league season: every regular-season week we have forecasts for, or None if it isn't a normal season"""
-    po = (l["settings"].get("playoff_week_start") or 0) or 18; W = [w for w in weeks if w < po]; taxi = {r["roster_id"]: set(r.get("taxi") or []) for r in get(f"v1/league/{l['league_id']}/rosters", [])}; out, full = {}, 0
-    for w in W:
+    """One league season: every week we have forecasts for, playoffs included, or None if it isn't a normal season"""
+    po = (l["settings"].get("playoff_week_start") or 0) or 18; taxi = {r["roster_id"]: set(r.get("taxi") or []) for r in get(f"v1/league/{l['league_id']}/rosters", [])}; B = get(f"v1/league/{l['league_id']}/winners_bracket", []) if po < 18 else []; cup = {frozenset((b.get('t1'), b.get('t2'))) for b in B if not (b.get('p') or 1) > 1 and b.get('t1') and b.get('t2')}; out, full, reg = {}, 0, 0
+    for w in weeks:
         T = get(f"v1/league/{l['league_id']}/matchups/{w}", [])
         if not any((t.get("points") or 0) > 0 for t in T): continue
-        full += sum(len(t.get("players") or []) >= 8 for t in T) >= .8*l["total_rosters"]
-        out[w] = [dict(p=[i for i in t.get("players") or [] if i not in taxi.get(t["roster_id"], ())], s=t.get("starters") or [], pts=t["custom_points"] if t.get("custom_points") is not None else t.get("points") or 0, pp=t.get("players_points") or {}, m=t.get("matchup_id")) for t in T]
-    pairs = sum(any(t["m"] is not None for t in T) for T in out.values())
-    if len(out) < 3 or full < .8*len(out) or pairs < .8*len(out): why.update(["season dropped: teams emptied out" if len(out) >= 3 and full < .8*len(out) else "season dropped: no matchups or too short"]); return None
-    return dict(season=int(l["season"]), n=l["total_rosters"], kind={0:"redraft",1:"keeper",2:"dynasty"}.get(l["settings"].get("type"), "other"), slots=l["roster_positions"], scoring={k: v for k, v in l["scoring_settings"].items() if v}, weeks=out)
+        reg += w < po; full += w < po and sum(len(t.get("players") or []) >= 8 for t in T) >= .8*l["total_rosters"]
+        out[w] = [dict(p=[i for i in t.get("players") or [] if i not in taxi.get(t["roster_id"], ())], s=t.get("starters") or [], pts=t["custom_points"] if t.get("custom_points") is not None else t.get("points") or 0, pp=t.get("players_points") or {}, m=t.get("matchup_id"), **({} if w < po else dict(cup=int(any(u is not t and u.get("matchup_id") == t.get("matchup_id") != None and frozenset((t["roster_id"], u["roster_id"])) in cup for u in T))))) for t in T]          # cup: a playoff game for the title
+    pairs = sum(any(t["m"] is not None for t in T) for w, T in out.items() if w < po)
+    if reg < 3 or full < .8*reg or pairs < .8*reg: why.update(["season dropped: teams emptied out" if reg >= 3 and full < .8*reg else "season dropped: no matchups or too short"]); return None
+    return dict(season=int(l["season"]), po=po, n=l["total_rosters"], kind={0:"redraft",1:"keeper",2:"dynasty"}.get(l["settings"].get("type"), "other"), slots=l["roster_positions"], scoring={k: v for k, v in l["scoring_settings"].items() if v}, weeks=out)
 
 def history(l, have):
     """This season and every earlier one, newest first"""
