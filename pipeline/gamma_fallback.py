@@ -52,13 +52,3 @@ def dist(model, pos, ecr, sd, imp=None, oimp=None):
         p = model["gamma"][f"{pos}_{f}"]; mu, a = (float(v[0]) for v in params(p, ecr, sd)); mu *= matchup(p, imp, oimp); q = gamma.ppf(LEVELS, a, scale=mu/a)-p["shift"]
         out[k] = (q if pos in ("QB","DST","K") else np.maximum(q, 0), mu-p["shift"])
     return out
-
-NONE = .25                                                # backs and receivers the books skip: the extra chance of a near-zero game (fitted on weeks 1-16 of 2026, research/fallback.md)
-def skipped(p, hours):
-    """The books have posted lines for his game but none for him, which says his role is small. Lines trickle in until kickoff, so this counts fully from 12 hours before and not at all 36 hours before.
-    Players the experts expect 9 or more from are left alone (6 or fewer: in full); their lines are just missing."""
-    if p["src"] != "gamma" or p["pos"] not in ("RB","WR") or p.get("old"): return p
-    c = NONE*float(np.clip((36-hours)/24, 0, 1)*np.clip((9-p["m"]["half"])/3, 0, 1))
-    if c < .01: return p
-    u = np.clip((LEVELS-c)/(1-c), 0, 1); z = lambda q: [int(v) for v in np.round(np.where(LEVELS < c, np.minimum(q, 0), np.interp(u, LEVELS, q)))]
-    return {**p, "nl": round(c, 2), "q": {k: z(np.array(q, float)) for k, q in p["q"].items()}, "m": {k: round(v*(1-c), 2) for k, v in p["m"].items()}}

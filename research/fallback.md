@@ -33,12 +33,14 @@ Test: each season 2022-2026 forecast from earlier ones; players who took a snap 
 
 Quarterbacks: zeros made the startable ones worse (4.231 to 4.248, t = -3.5), so they get the 80% only (4.228, t = 1.4). Counting a season ago as 50-90% gives nearly the same result.
 
-## Backs and receivers without lines
+## Backs and receivers without lines (tested, not used)
+
+Left out on 30 December 2026: it rests on one season, and few such players clear the floor. Above 4 forecast points there were 69 in 16 weeks, 6.3 forecast against 4.9 actual.
 
 On top of the new curve, weeks 1-16 of 2026, each week forecast from the weeks before it (186 games): CRPS 1.827 as is, 1.690 with an extra chance of a zero (t = 2.8, 9 of 14 weeks), 1.721 scaled down (t = 3.1), 1.687 with both. Best single chance on all weeks: 25%. Backs alone t = 3.0; receivers alone gain in size but not reliably (60 games, t = -0.3 by week).
-14 of them were forecast above 8: 10.4 against 9.9 actual, so the step fades out from 6 to 9.
-Share of a game's final lines already up, week 16: 99% in the last 3 hours, 92% at 6-12 hours, 80% at 12-24, 75% at 24-36, 61% at 36-48. Hence the phase-in from 36 to 12 hours.
+14 of them were forecast above 8: 10.4 against 9.9 actual, so the step would fade out from 6 to 9.
+Share of a game's final lines already up, week 16: 99% in the last 3 hours, 92% at 6-12 hours, 80% at 12-24, 75% at 24-36, 61% at 36-48. So it would have to phase in from 36 to 12 hours.
 
 ## The floor
 
-5 points in the chosen scoring, 10 for quarterbacks. In 2026 the 48th back averaged 4.8, the 60th receiver 5.3, the 24th tight end 5.6 and the 30th quarterback 11.1. Players forecast under 5 made up 24% of graded games. The share inside the 80% range went from 77% to 79% (QB to TE, floor of 5 for all), because lumpy near-zero scores are hard to cover.
+4 points in the chosen scoring, 8 for quarterbacks (first 5 and 10; lowered for 14-team leagues). It keeps about 54 backs, 78 receivers, 33 tight ends and 31 quarterbacks a week and drops 16% of graded games; the share inside the 80% range goes from 78.3% to 79.1%. At 5 and 10: In 2026 the 48th back averaged 4.8, the 60th receiver 5.3, the 24th tight end 5.6 and the 30th quarterback 11.1. Players forecast under 5 made up 24% of graded games. The share inside the 80% range went from 77% to 79% (QB to TE, floor of 5 for all), because lumpy near-zero scores are hard to cover.
