@@ -1,6 +1,6 @@
-"""Fits kdst.py: python pipeline/fit_kdst.py <folder of stats_team_week_YYYY.csv, stats_player_week_YYYY.csv and games.csv> <table of three-and-outs, stops and special-teams fumbles> [test]
-Needs scikit-learn. Writes data/kdst_model.json, data/kdst_qbs.json and site/data/kd.json, trained through last season. With "test", every season from 2021 on is forecast from earlier ones only."""
-import json, os, sys, glob
+"""Fits kdst.py: python pipeline/fit_kdst.py <folder of stats_team_week_YYYY.csv, stats_player_week_YYYY.csv and games.csv> <table of three-and-outs, stops and special-teams fumbles> [test|past]
+Needs scikit-learn. Writes data/kdst_model.json, data/kdst_qbs.json and site/data/kd.json, trained through last season. With "test", every season from 2021 on is forecast from earlier ones only; with "past", the same from 2020 on, saved to data/past/kd.json.gz for the lineup test."""
+import gzip, json, os, sys, glob
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.path.insert(0, "pipeline")
 import numpy as np, pandas as pd
 from kdst import *
@@ -45,15 +45,17 @@ def train(D, last):
 if __name__ == "__main__":
     src = sys.argv[1]; T = pd.concat([pd.read_csv(f, low_memory=False) for f in sorted(glob.glob(f"{src}/stats_team_week_*.csv"))]); G = pd.read_csv(f"{src}/games.csv", low_memory=False); D = table(T, G); B = pd.concat([pd.read_csv(f, low_memory=False) for f in sorted(glob.glob(f"{src}/stats_player_week_*.csv"))]); X = pd.read_pickle(sys.argv[2])[["season","week","team","tao","stop","sfr","sff"]]
     D = D.drop(columns=["tao","stop","sfr","sff"]).merge(X, how="left", on=["season","week","team"]).fillna({"tao":2.3,"stop":.6,"sfr":0,"sff":0}); D = with_passers(D, G, B); lv = np.r_[.001, np.arange(1, 100)/100, .999]
-    if sys.argv[3:] == ["test"]:
-        R = []
-        for s in range(2021, 2027):
-            M = Model(*train(D, s-1))
+    if sys.argv[3:] in (["test"], ["past"]):
+        R, L, past = [], {}, sys.argv[3] == "past"
+        for s in range(2020, 2026) if past else range(2021, 2027):
+            m, lib = train(D, s-1); M = Model(m, lib); L[s] = dict(lib=lib, th={"K":{}, "DST":{}})
             for pos in ("K","DST"):
                 for w in sorted(D[D.season == s].week.unique()):
                     P = [dict(pos=pos, team=t) for t in D[(D.season == s)&(D.week == w)].team]; rec = D[(D.season == s)&(D.week == w)].set_index("team")[["qsk","qint","qexp"]].to_dict("index"); apply(P, D, G, s, w, M, lv, {o: rec[t] for t, o in D[(D.season == s)&(D.week == w)][["team","opponent_team"]].itertuples(index=False)}); a = D[(D.season == s)&(D.week == w)].set_index("team")
+                    for p in P: L[s]["th"][pos].setdefault(int(w), {})[p["team"]] = p["th"]
                     for p in P: R.append(dict(season=s, week=w, pos=pos, team=p["team"], m=p["m"]["all"], th=p["th"], q=p["q"]["all"]))
             print(s, flush=True)
+        if past: json.dump(L, gzip.open("data/past/kd.json.gz", "wt"), separators=(",",":")); sys.exit()
         pd.DataFrame(R).to_pickle(f"{src}/test.pkl"); D.to_pickle(f"{src}/table.pkl")
     else:
         last = int(G[(G.game_type == "REG")&G.home_score.notna()].season.max())-1; m, lib = train(D, last); json.dump(dict(through=last, **m), open("data/kdst_model.json","w"), indent=1); json.dump(lib, open("site/data/kd.json","w"), separators=(",",":")); json.dump(dict(through=last, qb={i: [round(x, 3) for x in v] for i, v in passers(B[B.season <= last])[0].items() if v[0] >= 1}), open("data/kdst_qbs.json","w"), separators=(",",":")); print("through", last, os.path.getsize("site/data/kd.json"))
