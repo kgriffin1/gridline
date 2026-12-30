@@ -27,16 +27,13 @@ def score(d, ppr=0.5, ptd=4):
 
 def kicker(d):
     g = lambda c: d[c].fillna(0)
-    made = 3*(g("fg_made_0_19")+g("fg_made_20_29")+g("fg_made_30_39")) + 4*g("fg_made_40_49") + 5*(g("fg_made_50_59")+g("fg_made_60_"))
-    return made + g("pat_made") - g("fg_missed") - g("pat_missed")
+    made = 3*(g("fg_made_0_19")+g("fg_made_20_29")+g("fg_made_30_39")) + 4*g("fg_made_40_49") + 5*g("fg_made_50_59") + 6*g("fg_made_60_")
+    return made + g("pat_made") - g("fg_missed") - g("fg_blocked") - g("pat_missed") - g("pat_blocked")
 
 def defense(t, games):
-    a = games[["season","week","home_team","away_score"]].set_axis(["season","week","team","pa"], axis=1)
-    b = games[["season","week","away_team","home_score"]].set_axis(["season","week","team","pa"], axis=1)
-    t = t.merge(pd.concat([a, b]).dropna(), on=["season","week","team"], how="inner")
-    pa = np.select([t.pa==0, t.pa<=6, t.pa<=13, t.pa<=20, t.pa<=27, t.pa<=34], [10,7,4,1,0,-1], -4)
-    t["pts"] = t.def_sacks + 2*t.def_interceptions + 2*t.fumble_recovery_opp + 6*(t.def_tds+t.special_teams_tds) + 2*t.def_safeties + pa
-    return t
+    """Team defenses under Sleeper's usual rules"""
+    import kdst
+    t = kdst.table(t, games); return t.assign(pts=kdst.points("DST", t))
 
 def actuals(player_files, team_files, games):
     p = pd.concat([pd.read_csv(f, low_memory=False) for f in player_files]); p = p[p.season_type=="REG"].copy()

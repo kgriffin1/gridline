@@ -36,7 +36,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <div class="hk sm dim" id="hk" hidden></div>
 <div class="grid"><div class="g head" id="hd"></div><div id="rows"></div></div>
 <button id="more" style="width:100%;margin-top:12px">Show more players</button>
-<p class="dim sm"><span class="gm">γ</span> marks players without props: their numbers come from expert rankings and the Vegas matchup, not betting lines. “vs FP” is how many spots higher (+) or lower (−) we rank a player at his position than FantasyPros’ weekly expert consensus. It always compares PPR ranks for RB, WR and TE, because that’s what FantasyPros’ feed uses.</p><p class="dim sm">25th and 75th are percentiles of each player’s simulated points, so 25th is a floor and 75th a ceiling. A new tier starts at the first player whom the current tier’s best player would outscore at least 55% of the time, so tiers can be any size. Avg is the average of those simulated points, and sets the default order. Tap a heading to sort, or a player for the full distribution.</p>
+<p class="dim sm"><span class="gm">γ</span> marks players without props: their numbers come from expert rankings and the Vegas matchup, not betting lines. Kickers and defenses are forecast from Vegas totals and recent games, then scored under your league’s rules. “vs FP” is how many spots higher (+) or lower (−) we rank a player at his position than FantasyPros’ weekly expert consensus. It always compares PPR ranks for RB, WR and TE, because that’s what FantasyPros’ feed uses.</p><p class="dim sm">25th and 75th are percentiles of each player’s simulated points, so 25th is a floor and 75th a ceiling. A new tier starts at the first player whom the current tier’s best player would outscore at least 55% of the time, so tiers can be any size. Avg is the average of those simulated points, and sets the default order. Tap a heading to sort, or a player for the full distribution.</p>
 <style>.tc{position:relative;display:flex}.tc>svg{flex:none}.tc .scroll{flex:1}.tc a{cursor:pointer}</style>
 <h2 id="tcH">Tiers by average</h2><p class="dim">Each bar covers the middle half of outcomes, from the 25th to the 75th percentile. The dot is the average, or the median if you sort the list by it. Dashed bars with hollow dots are players without props.</p>
 <div class="seg" id="tcN" role="group" aria-label="Players to show" style="width:max-content;max-width:100%;margin-bottom:8px"></div>
@@ -83,14 +83,14 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <style>.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:14px 0}.tiles div{background:var(--up);border-radius:10px;padding:12px}.tiles .num{font-size:34px;display:block;margin:3px 0}.tiles .num small{font-size:18px;color:var(--dim)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 6px;border-bottom:1px solid var(--line);font-size:15px}th{color:var(--dim);font-weight:500;font-size:14px}th:first-child,td:first-child{text-align:left}svg text{fill:var(--dim);font:13px Barlow,sans-serif}.scroll{overflow-x:auto}</style>
 <h1>Forecasts against results</h1><div class="dim sm" id="asub"></div><p class="sm how"><a href="#method/accuracy">How these numbers are worked out</a></p>
 <div class="seg tabs" id="aPos" role="group" aria-label="Position"></div><div class="row"><div class="seg" style="max-width:100%;overflow-x:auto" id="aSrc" role="group" aria-label="Forecast source"></div><div class="seg" id="aLook" role="group" aria-label="Weeks to include"></div></div>
-<div class="tiles" id="tiles"></div><p class="dim sm">Z measures each miss against the player’s own yardstick: how far that player’s score usually lands from the projection in a game like that one. It comes from the spread of his forecast that week, steadied by the usual miss at his position and projection. Around 0.8 is normal, and lower is better.</p>
+<p id="acno" class="dim" hidden>No forecasts from this source for this position. Kickers and defenses only have the app’s own forecast.</p><div id="acb"><div class="tiles" id="tiles"></div><p class="dim sm">Z measures each miss against the player’s own yardstick: how far that player’s score usually lands from the projection in a game like that one. It comes from the spread of his forecast that week, steadied by the usual miss at his position and projection. Around 0.8 is normal, and lower is better.</p>
 <h2>Wins added by the optimal lineup</h2><div id="lw"></div><h2>Where results landed in the forecast</h2><p class="dim">Each score is placed in the forecast made for that player. An honest forecast puts 10% in every bar.</p><svg id="pit" width="100%" height="210" role="img"></svg>
 <h2>Projected and actual points</h2><p class="dim">Players grouped by projection. Dots on the line mean the average was right.</p><svg id="rel" width="100%" height="290" role="img"></svg>
 <h2>Win probability</h2><p class="dim" id="wpt"></p><svg id="wpc" width="100%" height="290" role="img"></svg>
 <h2>Stacks and same-game matchups</h2><p class="dim" id="skT"></p><div class="scroll"><table id="skB"></table></div><p class="dim sm">Share of results inside the 80% range; 80% is perfect. The first four rows grade your team’s total, the last three the margin of victory.</p>
 <h2>Every source on the same players</h2><div class="seg" id="cmpU" role="group" aria-label="Units for the average miss" style="width:max-content;margin-bottom:8px"></div><div class="scroll"><table id="cmpT"></table></div><p class="dim sm" id="cmpN"></p>
 <h2>One week, player by player</h2><div class="row"><select id="aWk" aria-label="Week"></select><select id="aSort" aria-label="Sort"><option value="m">Highest projected</option><option value="hi">Biggest surprises</option><option value="lo">Biggest letdowns</option></select></div><div id="strip" style="margin-top:8px"></div>
-</section>
+</div></section>
 
 <section id="p-method" hidden>
 <style>#p-method{--bar:52px}#p-method ol,#p-method ul{padding-left:20px;max-width:68ch}#p-method li{margin:8px 0}.mx{border-collapse:separate;border-spacing:2px;width:auto}.mx td,.mx th{padding:0;width:38px;height:32px;text-align:center;border:0;font-size:13px;border-radius:4px}.mx th:first-child{text-align:left;width:46px}
@@ -112,11 +112,11 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <li><b>Read the prices.</b> Betting markets sell yes-or-no questions such as “50 or more receiving yards”. A price of 46¢ on the dollar means a chance of about 46%. <a href="#method/odds">Section 4</a></li>
 <li><b>Turn them into a curve for each stat.</b> Several lines for one player (40+, 50+, 60+ yards) trace out how likely every yardage total is.</li>
 <li><b>Play his game 20,000 times.</b> Each made-up game draws his yards, catches, touchdowns and turnovers together, and scores them. The 20,000 scores are his forecast.</li>
-<li><b>No prices? Use rankings.</b> Kickers, defenses and lesser-known players get a curve from their expert ranking. <a href="#method/ranks">Section 5</a></li>
-<li><b>Play the whole week 10,000 times.</b> Players in the same NFL game are drawn together, because a quarterback and his receiver tend to do well on the same day. <a href="#method/links">Section 6</a></li>
-<li><b>Count wins.</b> The best lineup is the one that beats your opponent in the most of those 10,000 weeks. <a href="#method/lineup">Section 11</a></li>
+<li><b>No prices? Use what there is.</b> Lesser-known players get a curve from their expert ranking (<a href="#method/ranks">section 5</a>). Kickers and defenses get one from Vegas totals and recent games (<a href="#method/kd">section 6</a>).</li>
+<li><b>Play the whole week 10,000 times.</b> Players in the same NFL game are drawn together, because a quarterback and his receiver tend to do well on the same day. <a href="#method/links">Section 7</a></li>
+<li><b>Count wins.</b> The best lineup is the one that beats your opponent in the most of those 10,000 weeks. <a href="#method/lineup">Section 12</a></li>
 </ol>
-<p>The Research, League and Accuracy tabs build on the same forecasts. Forecasts lock at kickoff, so the Accuracy tab can grade them fairly. Weeks 1 to 15 of 2026 were rebuilt later from the prices saved before each kickoff; from Week 16 on, they’re what the app really said.</p>
+<p>The Research, League and Accuracy tabs build on the same forecasts. Forecasts lock at kickoff, so the Accuracy tab can grade them fairly. Weeks 1 to 15 of 2026 were rebuilt later from the prices saved before each kickoff; from Week 16 on, they’re what the app really said (Week 17 for kickers and defenses).</p>
 </section>
 <section class="ms" id="m-find" data-g="Start here" data-t="Find a number" data-d="Every value in the app, tab by tab">
 <h2><span class="no">2</span>Find a number</h2><p class="short">Look up any number you see in the app. Each entry says what it is and links to how it’s worked out.</p>
@@ -130,6 +130,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <dt>Tier</dt><dd>A group of players too close to separate. A new tier starts when the current tier’s best player would outscore the next man at least 55% of the time. <a href="#method/tiers">More</a></dd>
 <dt>γ</dt><dd>No betting lines, so his forecast comes from rankings and the matchup. <a href="#method/ranks">More</a></dd>
 <dt>Q, D, Out, IR</dt><dd>Sleeper’s injury status. Anyone ruled out counts as zero until kickoff. <a href="#method/timing">More</a></dd>
+<dt>Kickers and defenses</dt><dd>Forecast as stats, such as sacks and points allowed, then scored under your league’s own rules. <a href="#method/kd">More</a></dd>
 <dt>Blue, red and green rows</dt><dd>Your players, your opponent’s, and free agents whose games haven’t started.</dd></dl>
 <h3>Player page</h3><dl>
 <dt>Distribution</dt><dd>His possible scores as a curve. Higher means likelier. <a href="#method/player">More</a></dd>
@@ -224,9 +225,9 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <h3 id="m-points">Step 8: Scoring it</h3>
 <div class="fx">0.04 × passing yards + 4 or 6 × passing TDs + 0.1 × rushing and receiving yards + 6 × other TDs + 0, ½ or 1 × catches − 1 × interceptions − 2 × lost fumbles</div>
 <p>The 20,000 scores, sorted, are his forecast. The app keeps 101 points along that curve, from the 0.1 to the 99.9 percentile.</p>
-<p><b>Your league’s rules.</b> Other catch values, tight end premiums, yardage bonuses, first downs and so on shift each part of the curve by what they’re worth on that kind of day. Extra points for a 100-yard game, for example, lift his good days and leave his bad ones alone. Two-point tries, return touchdowns and long-play bonuses aren’t forecast. Kickers and defenses always use standard scoring.</p>
+<p><b>Your league’s rules.</b> Other catch values, tight end premiums, yardage bonuses, first downs and so on shift each part of the curve by what they’re worth on that kind of day. Extra points for a 100-yard game, for example, lift his good days and leave his bad ones alone. Two-point tries, return touchdowns and long-play bonuses aren’t forecast. Kickers and defenses are scored their own way: see <a href="#method/kd">section 6</a>.</p>
 </section>
-<section class="ms" id="m-ranks" data-g="Player forecasts" data-t="Forecasts from expert rankings (γ)" data-d="Kickers, defenses and players without lines">
+<section class="ms" id="m-ranks" data-g="Player forecasts" data-t="Forecasts from expert rankings (γ)" data-d="Players without betting lines">
 <h2><span class="no">5</span>Forecasts from expert rankings (γ)</h2><p class="short">Without betting lines, the app asks how players with the same expert ranking have scored since 2020, and uses that range.</p>
 <h3>The curve</h3><p>Scores follow a <b>gamma distribution</b>, a one-sided bell shape that suits fantasy points: it starts near zero and has a long right side. Two numbers set it:</p>
 <ul><li>its <b>average</b>, which falls with the expert consensus rank. It drops fast among the first few players and slowly after that;</li><li>its <b>shape</b>, which sets how wide it is for that average and also changes with rank.</li></ul>
@@ -237,8 +238,27 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>For running backs, a = 0.11 and b = −0.04, so a back on a team expected to score 27 against 20 gains about 2.5%. In held-out seasons this helped slightly at every position. The opponent’s record against the position added nothing once the ranking was known, so it’s left out.</p>
 <h3>Early in the week</h3><p>New rankings come out some time on Tuesday. Until then, last week’s rank is averaged with the player’s place in the rest-of-season forecast, using this week’s matchup. Over Weeks 5 to 16 that raised the average miss by 1.4%.</p>
 </section>
+<section class="ms" id="m-kd" data-g="Player forecasts" data-t="Kickers and defenses" data-d="Forecast as stats, scored by your league’s rules">
+<h2><span class="no">6</span>Kickers and defenses</h2><p class="short">Leagues score kickers and defenses very differently, and expert rankings assume one standard set of rules. So the app forecasts the stats themselves, then scores them your league’s way.</p>
+<h3>Step 1: Predict a few averages</h3>
+<p>There’s no full set of betting lines for these two, so a linear regression predicts each stat from what’s known before kickoff:</p>
+<div class="scroll"><table class="tb"><tr><th></th><th>Defenses</th><th>Kickers</th></tr>
+<tr><td>Predicts</td><td>Sacks, takeaways, points allowed, yards allowed</td><td>Field goals under 40, 40–49 and 50+, misses, extra points</td></tr>
+<tr><td>From</td><td>Points Vegas expects from each team, home field; sacks, takeaways, points, yards and quarterback hits in both teams’ recent games</td><td>The same Vegas totals, home field, dome, wind; both teams’ recent field goal and extra point tries</td></tr></table></div>
+<p>“Recent” means a game six games ago counts half as much as the last one, and a team with few games is pulled toward the league average.</p>
+<h3>Step 2: Find games that look like this one</h3>
+<p>Averages aren’t enough, because many rules work in steps: 7 points for allowing 1 to 6, 4 points for 7 to 13. So the app keeps a library of 1,200 real games since 2016 for each of the two, and gives every game a weight. Games like the one predicted count more, others less, until the library’s weighted averages match step 1:</p>
+<div class="fx">weight = exp( θ<sub>1</sub> × sacks + θ<sub>2</sub> × takeaways + θ<sub>3</sub> × points allowed + θ<sub>4</sub> × yards allowed )</div>
+<p>The four θ’s are the only numbers needed for each defense, and there’s exactly one set that hits all four averages. This is called exponential tilting: of all the ways to match the averages, it changes the real games as little as possible. Links such as “more sacks, fewer points allowed” come along by themselves.</p>
+<h3>Step 3: Score every game your league’s way</h3>
+<p>Each game in the library is scored under your league’s rules, and the weighted scores are the forecast: average, median, percentiles and chart. Everything these leagues commonly use is covered: points and yards allowed in any steps, sacks, turnovers, return yards, three-and-outs, fourth-down stops, field goals by distance or by yard, and misses by distance. Without a league, the usual Sleeper rules apply.</p>
+<p>Tackles are approximate, because box scores count them slightly differently. Yards on returned field goals and blocked kicks are ignored.</p>
+<p class="tst"><b>Does it beat expert rankings?</b> Yes, by a little. Each season from 2021 to 2026 was forecast from earlier ones only. The correlation with real scores rose from 0.25 to 0.28 for defenses, better in five of six seasons, and from 0.12 to 0.15 for kickers, better in all six. Both numbers are low: one game of kicking or defense is mostly luck. The 80% ranges held 83% of defense scores and 81% of kicker scores.</p>
+<p class="tst"><b>How much do league rules matter?</b> We tried the real rules of 304 leagues with a kicker and 319 with a defense. They change how many points to expect a lot, and the order only a little, because a good defense is good under almost any rules. In the few leagues with rules far from standard, knowing them raised the correlation for defenses from 0.22 to 0.30.</p>
+<p>All 2026 weeks before Week 17 were rebuilt with this method from what was known before each game, using a model fitted through 2025. If the box scores can’t be read, a curve from the expert ranking stands in, marked γ.</p>
+</section>
 <section class="ms" id="m-links" data-g="Player forecasts" data-t="How players move together" data-d="Correlations between teammates and opponents">
-<h2><span class="no">6</span>How players move together</h2><p class="short">Players in the same NFL game aren’t independent. The app measures those links and uses them in every win probability.</p>
+<h2><span class="no">7</span>How players move together</h2><p class="short">Players in the same NFL game aren’t independent. The app measures those links and uses them in every win probability.</p>
 <h3>How they’re measured</h3><p id="ct"></p>
 <div class="scroll"><table class="mx" id="mx"></table></div><p class="dim sm">Top half: teammates. Bottom half: opponents. Values are correlations × 100, so 30 means +0.30.</p>
 <p>The strongest ones make football sense. Quarterbacks rise with their receivers, both quarterbacks rise together in shootouts, and defenses do well when the opposing quarterback and lead back don’t.</p>
@@ -251,7 +271,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p class="tst"><b>Tested.</b> The Accuracy tab’s “Stacks and same-game matchups” table checks this. Without links, the 80% range for a quarterback and two of his receivers held the real score too rarely. With them it’s close to 80%.</p>
 </section>
 <section class="ms" id="m-timing" data-g="Player forecasts" data-t="Updates, injuries and lock times" data-d="How fresh each number is">
-<h2><span class="no">7</span>Updates, injuries and lock times</h2><p class="short">Forecasts refresh about once an hour and again just before each kickoff, then lock.</p>
+<h2><span class="no">8</span>Updates, injuries and lock times</h2><p class="short">Forecasts refresh about once an hour and again just before each kickoff, then lock.</p>
 <div class="scroll"><table class="tb"><tr><th>What</th><th>How often</th></tr>
 <tr><td>Kalshi, sportsbooks, rankings, injuries</td><td>About every hour, and again within about 12 minutes of a kickoff</td></tr>
 <tr><td>Live odds during games</td><td>About every 5 minutes</td></tr>
@@ -259,11 +279,11 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <tr><td>Expected points, rest of season</td><td>When new play-by-play is posted, a few times a week</td></tr>
 <tr><td>New week</td><td>Midnight Eastern between Monday and Tuesday</td></tr></table></div>
 <p>Kickoff times are shown in your device’s time zone.</p>
-<h3>Injuries</h3><p>Statuses come from Sleeper with every update, and “Refresh now” on the Rankings tab reads them on the spot. Anyone listed as out, suspended or on a reserve list counts as zero until kickoff. Questionable players keep their full forecast, though a falling betting line will already pull it down. When a starter is ruled out, the next man at his position moves up one depth spot, which changes how the app links him to other players (<a href="#method/links">section 6</a>).</p>
-<h3>Locking</h3><p>A player’s forecast freezes at his kickoff, and past forecasts are never recalculated from Week 16 of 2026 on. Weeks 1 to 15 were rebuilt later from the prices one hour before each kickoff.</p>
+<h3>Injuries</h3><p>Statuses come from Sleeper with every update, and “Refresh now” on the Rankings tab reads them on the spot. Anyone listed as out, suspended or on a reserve list counts as zero until kickoff. Questionable players keep their full forecast, though a falling betting line will already pull it down. When a starter is ruled out, the next man at his position moves up one depth spot, which changes how the app links him to other players (<a href="#method/links">section 7</a>).</p>
+<h3>Locking</h3><p>A player’s forecast freezes at his kickoff, and past forecasts are never recalculated from Week 16 of 2026 on. Weeks 1 to 15 were rebuilt later from the prices one hour before each kickoff. Kickers and defenses switched to <a href="#method/kd">their current method</a> in Week 17, so their earlier weeks were rebuilt too.</p>
 </section>
 <section class="ms" id="m-live" data-g="Player forecasts" data-t="During games" data-d="Mixing the score, the clock and live odds">
-<h2><span class="no">8</span>During games</h2><p class="short">Once a game starts, the app mixes two views of how a player will finish: the clock and the live betting market.</p>
+<h2><span class="no">9</span>During games</h2><p class="short">Once a game starts, the app mixes two views of how a player will finish: the clock and the live betting market.</p>
 <h3>The clock</h3><p>His points so far, plus his pre-game forecast shrunk to the time left. With half the game to go, he’s expected to add half of his average. What’s still uncertain shrinks more slowly, with the square root of the time left, so half the time leaves about 71% of the spread. The app counts 3.15 hours from the scheduled kickoff as a full game.</p>
 <h3>The market</h3><p>Kalshi keeps trading full-game totals during play, so its prices already reflect the score, his stats and any injury. They’re turned into a curve much like before a game, but read more directly, because late in a game the answer is nearly known. Of the lines nobody bids on, only the lowest is kept. Those count as often as such lines have really hit: about 0.1% when the ask is a penny.</p>
 <h3>The mix</h3><div class="fx">live weight = 25% + 60% × share of the game left</div>
@@ -272,7 +292,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>Rankings and the Accuracy tab always use the pre-game forecast.</p>
 </section>
 <section class="ms" id="m-rankings" data-g="Tab by tab" data-t="Rankings tab" data-d="Percentiles, vs FP, tiers and the tier chart">
-<h2><span class="no">9</span>Rankings tab</h2><p class="short">Everything on the Rankings tab is read off each player’s 20,000 simulated scores.</p>
+<h2><span class="no">10</span>Rankings tab</h2><p class="short">Everything on the Rankings tab is read off each player’s 20,000 simulated scores.</p>
 <h3>25th, median, average, 75th</h3><p>The 25th percentile works as a floor and the 75th as a ceiling. The list is sorted by average, since averages add up across a lineup. Tap any heading to sort by it.</p>
 <h3>vs FP</h3><p>The app ranks every player at his position by average, FantasyPros’ experts have their own order, and vs FP is the difference in spots. +4 means the betting markets like him four spots more than the experts do. It always compares full PPR ranks for backs, receivers and tight ends, because that’s what the experts’ feed uses. Big gaps often mean fresh injury news that one side hasn’t caught up with.</p>
 <h3 id="m-tiers">Tiers</h3><p>Working down the list, the app compares each player with the best player in the current tier:</p>
@@ -281,14 +301,14 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <h3>The tier chart</h3><p>Each bar covers the middle half of outcomes, from the 25th to the 75th percentile, and the dot is the average. Dashed bars with hollow dots are players without betting lines.</p>
 </section>
 <section class="ms" id="m-player" data-g="Tab by tab" data-t="Player page" data-d="Curves, stats and the prices behind them">
-<h2><span class="no">10</span>Player page</h2><p class="short">Tap a player to see his whole range of outcomes and every price that shaped it.</p>
+<h2><span class="no">11</span>Player page</h2><p class="short">Tap a player to see his whole range of outcomes and every price that shaped it.</p>
 <h3>The two charts</h3><p><b>Distribution</b> shows how likely each score is; the area under the curve between two scores is the chance of landing there. <b>Chance of at least</b> adds up everything to the right of a score, and the slider reads off one point on it.</p>
 <h3>Comparing players</h3><p>Add up to three more players. “Top” is how often each one has the highest score when all of them are simulated together. Links between players in the same game are included.</p>
 <h3>Projected stats</h3><p>The average and median of every stat. They differ most for touchdowns: someone who averages 0.4 has a median of 0. Tap a stat for the full trail: each Kalshi line with its bid and ask, each sportsbook’s main line with its cut removed, any book that was left out and why, the blended chance, and the chance the final forecast uses.</p>
 <p>The chance in the table can differ a little from the market’s midpoint, because the books are blended in and the curve has to fit every line at once. It never leaves the gap between Kalshi’s bid and ask.</p>
 </section>
 <section class="ms" id="m-lineup" data-g="Tab by tab" data-t="Matchup tab: the best lineup" data-d="Win probability, lineup search and free agents">
-<h2><span class="no">11</span>Matchup tab: the best lineup</h2><p class="short">The app plays your week 10,000 times and picks the lineup that beats your opponent most often. That’s not always the lineup with the highest average.</p>
+<h2><span class="no">12</span>Matchup tab: the best lineup</h2><p class="short">The app plays your week 10,000 times and picks the lineup that beats your opponent most often. That’s not always the lineup with the highest average.</p>
 <h3>Win probability</h3><p>In each simulated week, every player gets a score, both lineups are added up, and the higher total wins (a tie counts as half). Your opponent’s lineup is whoever he has set to start. Finished games count their real scores under your league’s rules, and games in progress use the <a href="#method/live">live forecast</a>.</p>
 <h3>The search</h3><ol><li>Every legal lineup is tried, up to 250,000. If there are more, the lowest-average players at your deepest positions are left out first.</li><li>All of them are scored on the first 1,500 simulated weeks. The best 400 are then scored on all 10,000.</li><li>The winner is scored again on <b>a fresh 10,000</b>. The best of thousands of lineups is partly lucky on the weeks it was picked from, and new draws take that luck out.</li><li>A player with a lower average starts only if he still adds at least 0.2 points of win probability on the fresh draws.</li></ol>
 <p>Once a player’s game starts, his spot is locked.</p>
@@ -300,7 +320,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>In leagues without head-to-head games, such as chopped leagues, the goal becomes not having the lowest score.</p>
 </section>
 <section class="ms" id="m-xfp" data-g="Tab by tab" data-t="Expected points" data-d="xFP, FORP and the x columns">
-<h2><span class="no">12</span>Expected points</h2><p class="short">Expected points ask what an average NFL player would have scored with exactly the same targets, carries and throws. The gap to real points is efficiency, luck, or both.</p>
+<h2><span class="no">13</span>Expected points</h2><p class="short">Expected points ask what an average NFL player would have scored with exactly the same targets, carries and throws. The gap to real points is efficiency, luck, or both.</p>
 <h3>How a play gets its value</h3><p>Every target, carry and throw this season is given its average result, from regressions on 2021 to 2025 play-by-play:</p>
 <div class="scroll"><table class="tb"><tr><th>Predicted</th><th>From</th></tr>
 <tr><td>Chance of a catch, receiving yards, chance of an interception</td><td>Depth of throw, middle or outside, distance to the end zone, the target’s position</td></tr>
@@ -313,7 +333,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p class="tst"><b>Tested.</b> On 2026 plays it had never seen, expected totals came within about 3% of what happened. Against the top players in ESPN’s 2026 tables, the correlation was 0.99 at quarterback, running back and receiver.</p>
 </section>
 <section class="ms" id="m-next" data-g="Tab by tab" data-t="Rest-of-season forecast" data-d="Next/G, vs pace and Z">
-<h2><span class="no">13</span>Rest-of-season forecast</h2><p class="short">A forecast of points per game for the games a player has left. Compared with his average so far, it says who to buy and who to sell.</p>
+<h2><span class="no">14</span>Rest-of-season forecast</h2><p class="short">A forecast of points per game for the games a player has left. Compared with his average so far, it says who to buy and who to sell.</p>
 <h3>The model</h3><p>A <b>lasso</b> is a linear regression with a penalty for every input it uses. Weak inputs shrink, often to exactly zero, so only the useful ones stay. There’s one for each stat and position, and the predicted stats are scored under your league’s rules.</p>
 <p>The inputs are his real and expected stats per game this season, his last four games, his share of his team’s targets and carries, snaps, last season, age, draft position, missed games, and the points Vegas gives his team. How strong the penalty should be is chosen by leaving out one training season at a time.</p>
 <p>It covers players with a real role (at least 4 to 8 expected points a game, depending on position), from their fourth game on.</p>
@@ -327,7 +347,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p><b>Do buys and sells work out?</b> The average change in points per game after the call, and how often it went the predicted way:</p><div class="scroll"><table id="ftB"></table></div><svg id="ftC" width="100%" height="300" role="img"></svg><p class="dim sm">Each dot groups forecasts of a similar size. On the dashed line, the actual change matched the forecast. The averages are reliable; a single player can still miss by several points a game.</p>
 </section>
 <section class="ms" id="m-trades" data-g="Tab by tab" data-t="Trades" data-d="Expected wins, bad and good, weeks in the lineup">
-<h2><span class="no">14</span>Trades</h2><p class="short">A trade is worth the change in expected wins over the weeks left. Points on your bench are worth little, which is why a trade can help both teams.</p>
+<h2><span class="no">15</span>Trades</h2><p class="short">A trade is worth the change in expected wins over the weeks left. Points on your bench are worth little, which is why a trade can help both teams.</p>
 <h3>Playing out the season</h3><p>The app builds up to 800 possible futures. In each one, every player on every team gets:</p>
 <ol><li><b>A true level.</b> It starts at his rest-of-season forecast, but could be higher or lower. For a running back the SD of that uncertainty is 2.7 points now, and it grows each week.</li>
 <li><b>Availability.</b> A regular who just played has a 94% chance of playing next week. Looking further ahead it falls to about 80%, because injuries add up. Someone who has missed three games starts at 26% and climbs from there. Byes count.</li>
@@ -343,7 +363,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>You came out ahead in 75% of them and they did in 57%. When the app said a team had a 62% chance to win a week, it won 63% of the time. Drafted test leagues are more lopsided than some real ones, so expect fewer and smaller deals in a balanced league.</p>
 </section>
 <section class="ms" id="m-waivers" data-g="Tab by tab" data-t="Waivers" data-d="Wins added by each pickup, and who to drop">
-<h2><span class="no">15</span>Waivers</h2><p class="short">The same calculation as trades, for one team: add this player, drop that one, and count the change in expected wins.</p>
+<h2><span class="no">16</span>Waivers</h2><p class="short">The same calculation as trades, for one team: add this player, drop that one, and count the change in expected wins.</p>
 <ul><li>Every useful free agent is tried against the players you’d miss least, and the best drop for each is shown.</li>
 <li>Gains are measured against picking up an ordinary free agent when a hole opens. Someone no better than that adds about zero, so most gains are small.</li>
 <li>Players on injured reserve or a taxi squad are never suggested as drops, and with an open roster spot nobody has to go.</li>
@@ -351,7 +371,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p class="tst"><b>Tested.</b> In 800 made-up leagues from 2019 to 2026, the top five suggestions were forecast to add 0.034 wins each and added 0.025. The top one added 0.06. It helped 34% of the time, hurt 30%, and made no difference in the rest. Choosing the drop mattered more than choosing the pickup: the same pickups with a random drop cost 0.14 wins.</p>
 </section>
 <section class="ms" id="m-league" data-g="Tab by tab" data-t="League tab" data-d="Power rankings, optimal picks, luck and moves">
-<h2><span class="no">16</span>League tab</h2><p class="short">How good each team is, how well it’s been managed, and how lucky it’s been.</p>
+<h2><span class="no">17</span>League tab</h2><p class="short">How good each team is, how well it’s been managed, and how lucky it’s been.</p>
 <h3>Power rankings</h3><p>Each team’s best lineup this week is compared with every other team’s, using Φ(average gap ÷ SD of the gap) with same-game links included. The score is the average win chance. It uses forecasts from before kickoff, so results during the week don’t move it, but injuries and new odds do.</p>
 <h3>Optimal picks</h3><p>Past lineups are replayed one kickoff at a time. At each kickoff, players already locked stay put, finished games count their real scores, and everyone else gets the forecast from that moment. The best choice is the one with the highest chance of beating that week’s opponent, going by the lineup the opponent really started. So a Thursday pick is judged only on what was known on Thursday, and only against players on the roster then.</p>
 <p>Choices within 0.2 points of win probability of the best one count as optimal, because the forecasts aren’t that precise. This replay uses the formula in place of 10,000 simulations; the two differed by 0.3 points on average. Weeks without an opponent are left out.</p>
@@ -361,7 +381,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>An empty spot is filled by the third-best free agent at the position that week. A player picked up after his game kicked off counts from the next week. Failed claims, draft picks and waiver money are left out. ESPN doesn’t list moves to this app, so there they’re read off the change in rosters from week to week.</p>
 </section>
 <section class="ms" id="m-accuracy" data-g="Checking the app" data-t="Accuracy tab" data-d="Ranges, misses, Z scores and calibration">
-<h2><span class="no">17</span>Accuracy tab</h2><p class="short">Every locked forecast is graded against the real score. Good forecasts are close on average, and honest about how far off they can be.</p>
+<h2><span class="no">18</span>Accuracy tab</h2><p class="short">Every locked forecast is graded against the real score. Good forecasts are close on average, and honest about how far off they can be.</p>
 <h3>The four numbers at the top</h3><ul>
 <li><b>Inside the 80% range:</b> how often the score landed between the 10th and 90th percentile. Well under 80% means the ranges are too narrow, and well over means too wide.</li>
 <li><b>Average miss:</b> the average distance between projection and score.</li>
@@ -377,33 +397,35 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <h3>Every source on the same players</h3><p>Kalshi alone, a FanDuel-based archive, the rankings method and Sleeper’s own projections, all in half PPR and only on player games that every source covered. Each source’s miss is divided by the same yardstick, so no source gains from claiming a wider range. Sleeper’s numbers are its last projection for each week.</p>
 </section>
 <section class="ms" id="m-worth" data-g="Checking the app" data-t="Wins added by the optimal lineup" data-d="Does it beat starting the highest projections?">
-<h2><span class="no">18</span>Wins added by the optimal lineup</h2><p class="short">The fairest test of the lineup advice: same roster, same opponent, app’s lineup against Sleeper’s highest projections, week after week.</p>
+<h2><span class="no">19</span>Wins added by the optimal lineup</h2><p class="short">The fairest test of the lineup advice: same roster, same opponent, app’s lineup against Sleeper’s highest projections, week after week.</p>
 <h3>The replay</h3><p>For every team and past week, the app’s lineup is set one kickoff at a time, using only what was known then. The other lineup starts whoever Sleeper projected highest. Both skip anyone who turned out to be inactive. Each plays the score that week’s real opponent put up, and the difference in wins is scaled to a 14-game season.</p>
+<p><b>Kickers and defenses are left out</b> of both lineups and of the opponent’s score. They have no published player lines, so the app has no betting edge there, and leagues score them too differently (yards allowed, penalties, long field goals) to compare. Your own league’s record in this test can differ from your real one for that reason.</p>
 <h3>The leagues</h3><p>Your own league, plus a large sample of public Sleeper leagues found by following leaguemates out from one user. Best ball and chopped leagues are left out, and so is any league with unusual rules. Every one has standard, half or full PPR, 4- or 6-point passing TDs, the usual points for yards and other TDs, no bonuses, no individual defenders, and 8 to 14 teams. Interceptions and fumbles can count for anything.</p>
-<p class="tst"><b>Why leave out unusual leagues?</b> In the 640 of 1,000 leagues with unusual rules, the app’s 2026 lineups scored 1.3 fewer points a week than Sleeper’s. The biggest misses were on kickers and defenses in leagues that score them very differently, which the app doesn’t model. In the 360 ordinary leagues, the gap was 0.3 points, too small to tell from luck, and the app’s projections were slightly more accurate than Sleeper’s at every position.</p>
+<!--UNUSUAL-->
 <h3>Why the range is so wide with this many leagues</h3><p>The same NFL players are on thousands of these teams. If one of them has a huge Sunday, all of those teams feel it, so they aren’t separate pieces of evidence. The range and p value treat each NFL week as <b>one</b> observation and use a two-sided t test. More leagues barely help; more weeks do.</p>
 <h3>Points scored</h3><p>How many more or fewer points a week the app’s lineup scored than Sleeper’s. More is better. It can point the other way from wins, because the app picks for win probability and gives up a little average to do it.</p>
 <p>For 2020 to 2025 no betting lines were saved, so those seasons test only the rankings method, with curves fitted on the other seasons.</p>
 </section>
 <section class="ms" id="m-limits" data-g="Checking the app" data-t="Known limits" data-d="Where to be careful">
-<h2><span class="no">19</span>Known limits</h2><p class="short">What the app doesn’t know, or handles only roughly.</p>
+<h2><span class="no">20</span>Known limits</h2><p class="short">What the app doesn’t know, or handles only roughly.</p>
 <ul>
 <li><b>The edge over a good projection is small.</b> The replay above shows little or no gain in wins so far. The clearest use is seeing how close a decision really is.</li>
 <li><b>Questionable players</b> aren’t discounted for the chance that they sit out, except through their betting lines.</li>
 <li><b>Lines come and go.</b> Early in the week most forecasts start from rankings, and prices arrive over the next few days.</li>
 <li><b>Correlations are averages by role.</b> They don’t know about a particular pair of teammates, the weather or a change of play-caller.</li>
-<li><b>Not modeled:</b> two-point tries, return touchdowns, long-play bonuses and special scoring for kickers and defenses. If your league scores kickers or defenses in its own way, don’t rely on the app for those spots.</li>
+<li><b>Not modeled:</b> two-point tries, return touchdowns and long-play bonuses.</li>
+<li><b>Kickers and defenses are hard to predict.</b> Even with your league’s rules applied, the gap between a good and an average one is small next to the luck in one game.</li>
 <li><b>The live clock</b> runs on elapsed time, not the game clock, so delays and overtime throw it off a little.</li>
 <li><b>ESPN leagues</b> must be viewable to the public. “Every 25 yards” rules are treated as points per yard, and past lineups use each week’s final rosters.</li>
 <li><b>Research counts only this season</b> through Week 17, so dynasty value is ignored.</li></ul>
 </section>
 <section class="ms" id="m-data" data-g="Checking the app" data-t="Data and credits" data-d="Where everything comes from">
-<h2><span class="no">20</span>Data and credits</h2><p class="short">All sources are public or free to read. Your own league is read straight from Sleeper or ESPN by your device and isn’t saved anywhere else.</p>
+<h2><span class="no">21</span>Data and credits</h2><p class="short">All sources are public or free to read. Your own league is read straight from Sleeper or ESPN by your device and isn’t saved anywhere else.</p>
 <div class="scroll"><table class="tb"><tr><th>Source</th><th>Used for</th></tr>
 <tr><td>Kalshi</td><td>Player prices before and during games</td></tr>
 <tr><td>PropLine</td><td>Sportsbook player props</td></tr>
 <tr><td>FantasyPros, via DynastyProcess</td><td>Expert consensus rankings</td></tr>
-<tr><td>nflverse</td><td>Box scores, play-by-play, schedules, betting totals, snaps, rosters</td></tr>
+<tr><td>nflverse</td><td>Box scores, kicking and defense stats, play-by-play, schedules, betting totals, snaps, rosters</td></tr>
 <tr><td>Sleeper and ESPN</td><td>Your league, live scores, injury status, Sleeper’s projections for comparison</td></tr>
 <tr><td>azcal/mbm-nfl, dkaps6/imtiredofthis</td><td>Archived lines for the study of sportsbook weights</td></tr>
 <tr><td>dkori/odds-derived-ff-projections</td><td>The FanDuel-based archive on the Accuracy tab, and ideas for the simulation</td></tr></table></div>
@@ -427,4 +449,4 @@ dialog{border:0;padding:0;margin:auto auto 0;width:min(100%,680px);max-width:100
 <div id="src"></div><p class="sm how"><a href="#method/player">How these numbers are worked out</a></p></div></dialog>
 <dialog id="mcd" aria-labelledby="mch"><div class="in"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 id="mch" style="margin:0;font-size:30px">Contents</h2><button type="button" id="mcx">Close</button></div><div class="toc"></div></div></dialog>
 <dialog id="mgr" aria-labelledby="mn"><div class="in"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 id="mn" style="margin:0;font-size:30px"></h2><button id="mx_" aria-label="Close">Close</button></div><div id="mb"></div></div></dialog>
-<script src="engine.js"></script><script src="trade.js"></script><script src="app.js"></script></body></html>
+<script src="engine.js"></script><script src="kdst.js"></script><script src="trade.js"></script><script src="app.js"></script></body></html>

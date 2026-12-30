@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - run: python tests/test_pipeline.py && node tests/engine.test.js
+      - run: python tests/test_pipeline.py && node tests/engine.test.js && node tests/kdst.test.js
       - uses: actions/cache/restore@v4         # live files from the last run
         with: { path: state, key: "state-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "state-" }
       - name: Save odds and rebuild

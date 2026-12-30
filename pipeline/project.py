@@ -151,6 +151,7 @@ def merge(path, season, week, new, sched, now, live=False, gamma_all=None, fp=No
         o = keep.get(p["id"])
         if p["ko"] <= now and o: continue
         if p["ko"] <= now: continue
+        if o and o["src"]=="kd" and p["src"]=="gamma": continue
         if o and o["src"]=="props" and p["src"]=="gamma" and not (live and (p["team"] in covered or hours(o["asof"], now) > 36)): continue
         keep[p["id"]] = p
     pl = [p for p in keep.values() if p["team"] in sched]

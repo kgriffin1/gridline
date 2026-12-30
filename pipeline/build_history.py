@@ -20,7 +20,7 @@ def rebuild(season, week, G, W, model, box=None):
         a, h = gid.split("@"); rows += [dict(away=a, home=h, player=p, stat=s, n=n, p=(b+k)/2, w=1/(k-b+.01), bid=b, ask=k, book="Kalshi") for s, p, n, b, k in L]
     K = from_props(S.centered(rows), R, sched, model, "", usage.form(box, season, week, model) if box is not None else None)
     for p in K: p["asof"] = (pd.Timestamp(p["ko"])-pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H:%MZ"); p.pop("props"); p["final"] = sched[p["team"]]["final"]
-    F = {p["id"]: p for p in d.get("fanduel", [])+[p for p in d["players"] if p["book"]=="FanDuel"]}; old = {p["id"]: p for p in d["players"] if p["src"]=="gamma"}
+    F = {p["id"]: p for p in d.get("fanduel", [])+[p for p in d["players"] if p["book"]=="FanDuel"]}; old = {p["id"]: p for p in d["players"] if p["src"] in ("gamma","kd")}
     blend = {**old, **F, **{p["id"]: p for p in K}}
     for p in d.get("gamma_all", []):                      # players who only ever had a rankings forecast
         if p["id"] not in blend and p["team"] in sched: s = sched[p["team"]]; blend[p["id"]] = dict(p, opp=s["opp"], home=s["home"], ko=s["ko"], src="gamma", book="Expert consensus", asof="", final=s["final"])

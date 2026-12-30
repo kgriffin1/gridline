@@ -4,7 +4,8 @@ import pandas as pd
 import sources as S
 from common import actuals, key
 from project import Roster, schedule, from_props, from_ecr, last_weeks, standin, hours, merge, utc, fp_ranks
-import export, usage, propline, state, views, xfp, live, breakdown
+import export, usage, propline, state, views, xfp, live, breakdown, kdst
+from ladders import LEVELS
 from build_history import catch_up
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT)
@@ -75,8 +76,10 @@ def main():
     pr = from_props(q, R, sched, model, now, form, market, detail, trace); ga = [] if ecr is None else from_ecr(standin(ecr, W, state.read(f"site/data/outlook/{season}-{week-1:02d}.json")) if early else ecr, R, sched, model, now)
     for x in ga:
         if early: x["old"] = 1
+    KD = attempt("kicker_defense_stats", lambda: kdst.stats(season, G), log)      # kickers and defenses as stats, so every league's rules can be applied; the rankings curve stands in if this fails
+    if KD is not None: log["kickers_and_defenses"] = attempt("kicker_defense", lambda: kdst.apply(ga, KD, G, season, week, kdst.load(), LEVELS), log)
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
-    merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=[] if early else ga, fp=fp_ranks(ecr, R, sched) if ecr is not None and not early else None,
+    merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=[] if early else [x for x in ga if x["src"]=="gamma"], fp=fp_ranks(ecr, R, sched) if ecr is not None and not early else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line
     attempt("espn_ids", lambda: json.dump({str(int(e)): str(int(s)) for e, s, q in zip(W.espn_id, W.sleeper_id, W.position) if pd.notna(e) and pd.notna(s) and q in ("QB","RB","FB","WR","TE","K")}, open("site/data/espn.json","w"), separators=(",",":")), log)
     attempt("breakdown", lambda: breakdown.update(season, week, trace, json.load(open(path))["players"], now), log)
@@ -87,7 +90,7 @@ def main():
     def grade():
         for a, b in ((f"stats_player/stats_player_week_{season}.csv","p"), (f"stats_team/stats_team_week_{season}.csv","t")):
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
-        A = actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G); export.current(path, model, "site/data/current.json", G, A)
+        A = actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G); export.current(path, model, "site/data/current.json", G, A, kdst.lines(KD, season, week) if KD is not None else None)
         snaps = attempt("snap_counts", lambda: S.csv(f"{S.NFLVERSE}/snap_counts/snap_counts_{season}.csv"), log); export.weeks(glob.glob(f"data/projections/{season}-*.json"), A, snaps, G, "site/data/weeks.json")
         attempt("sleeper_misses", lambda: export.misses(f"data/sleeper_miss/{season}.json", glob.glob(f"data/projections/{season}-*.json"), json.load(open("site/data/weeks.json")), A, S.sleeper_week), log); export.accuracy(glob.glob("data/projections/*.json"), A, "site/data/accuracy.json")
         subprocess.run(["node","pipeline/backtest_matchups.js"], check=True)
