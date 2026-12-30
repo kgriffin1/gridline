@@ -77,7 +77,8 @@ def main():
     for x in ga:
         if early: x["old"] = 1
     KD = attempt("kicker_defense_stats", lambda: kdst.stats(season, G), log)      # kickers and defenses as stats, so every league's rules can be applied; the rankings curve stands in if this fails
-    if KD is not None: log["kickers_and_defenses"] = attempt("kicker_defense", lambda: kdst.apply(ga, KD, G, season, week, kdst.load(), LEVELS), log)
+    qbs = None if box is None else attempt("quarterbacks_faced", lambda: kdst.faced(kdst.record(box, season), pr+[x for x in ga if x["id"] not in {p["id"] for p in pr}], W, {i for i, v in (state.read("site/data/sleeper.json").get("st") or {}).items() if v[0] not in ("Questionable","Probable")}), log)
+    if KD is not None: log["kickers_and_defenses"] = attempt("kicker_defense", lambda: kdst.apply(ga, KD, G, season, week, kdst.load(), LEVELS, qbs), log)
     have = {p["id"] for p in pr}; path = f"data/projections/{season}-{week:02d}.json"
     merge(path, season, week, pr+[x for x in ga if x["id"] not in have], sched, now, live=ecr is not None and bool(q), gamma_all=[] if early else [x for x in ga if x["src"]=="gamma"], fp=fp_ranks(ecr, R, sched) if ecr is not None and not early else None,
           covered={t for g, c in coverage(q, sched).items() if c["rec_yds"] >= 6 for t in g.split("-")})      # his game has fresh lines but he has none: trust the rankings, not an old line

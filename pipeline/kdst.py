@@ -1,5 +1,6 @@
 """Kickers and defenses, forecast as stats so any league's rules can be applied. No sportsbook or exchange line covers most of what they score, and expert ranks assume one standard set of rules.
-1. Regressions (fit_kdst.py) predict a few averages from the points Vegas expects from each team, home field, weather and both teams' recent games.
+1. Regressions (fit_kdst.py; lasso for defenses, ridge for kickers) predict a few averages from the points Vegas expects from each team, home field, weather, both teams' recent games
+   and, for defenses, the quarterback they face: how often he is sacked and intercepted, and how much he has played.
    Defenses: sacks, takeaways, points and yards allowed. Kickers: field goals under 40, 40-49 and 50+, misses, extra points.
 2. A library of real games since 2016 (site/data/kd.json) is reweighted, as little as possible, until its averages match the prediction. That keeps the real shape and the real links between stats.
    The weights are exp(sum of th x stat), so a forecast is just the few numbers in th.
@@ -13,7 +14,7 @@ KC = ["m19","m29","m39","m49","m59","m60","x19","x29","x39","x49","x59","x60","y
 DC = ["sack","int","fr","sfr","ff","sff","safe","td","sttd","blk","pa","ya","tfl","qbh","pd","syd","iyd","fyd","kyd","pyd","two","punt","tao","stop","solo","ast"]
 HALF, FULL, PULL = 6, 16, 4                               # recent form: a game six games ago counts half; pulled toward the league average by four games
 FORM = {"DST":["sack","tk","pa","ya","qbh"], "K":["fga","xp","a50","miss"]}
-KX = dict(DST=["oimp","imp","home"]+["d_"+c for c in FORM["DST"]]+["o_"+c for c in FORM["DST"]], K=["imp","oimp","home","dome","wind"]+["d_"+c for c in FORM["K"]]+["o_fga","o_xp"])
+KX = dict(DST=["oimp","imp","home"]+["d_"+c for c in FORM["DST"]]+["o_"+c for c in FORM["DST"]]+["qsk","qint","qexp"], K=["imp","oimp","home","dome","wind"]+["d_"+c for c in FORM["K"]]+["o_fga","o_xp"])
 AIM = dict(DST=["sack","tk","pa","ya"], K=["short","m49","fifty","miss","xp"])
 RULES = dict(K=dict(fgm_0_19=3, fgm_20_29=3, fgm_30_39=3, fgm_40_49=4, fgm_50_59=5, fgm_60p=6, fgmiss=-1, xpm=1, xpmiss=-1),      # Sleeper's defaults, which 60% of the leagues in the lineup study use as they are
              DST=dict(sack=1, int=2, fum_rec=2, def_st_fum_rec=1, ff=1, def_st_ff=1, safe=2, def_td=6, def_st_td=6, blk_kick=2, pts_allow_0=10, pts_allow_1_6=7, pts_allow_7_13=4, pts_allow_14_20=1, pts_allow_28_34=-1, pts_allow_35p=-4))
@@ -76,12 +77,37 @@ def curve(v, a, levels):
     """Weighted average and quantiles of the points v, weights exp(a)"""
     w = np.exp(a-a.max()); w /= w.sum(); o = np.argsort(v, kind="stable"); c = np.cumsum(w[o])-w[o]/2; return float(w@v), np.interp(levels, c, v[o])
 
+# The quarterback a defense faces. His record is a running sum, so a season only adds to what is stored for the end of the last one (data/kdst_qbs.json).
+FADE = .5**(1/12)                                         # a game twelve games ago counts half
+def passer(v=None):
+    """Dropbacks, sacks, interceptions -> inputs. Few games: pulled toward a typical backup"""
+    a, b, c = v or (0., 0., 0.); return dict(qsk=float((b+11.25)/(a+150)), qint=float((c+7.8)/(a+300)), qexp=float(np.log1p(a)))
+
+def passers(B, start=None):
+    """Player box scores on top of `start` -> ({player: sums after his last game}, {(season, week, player): inputs before that game})"""
+    B = B[(B.season_type == "REG")&(B.attempts.fillna(0)+B.sacks_suffered.fillna(0) > 0)].sort_values(["season","week"]); S, before = {i: list(v) for i, v in (start or {}).items()}, {}
+    for i, s, w, a, k, n in zip(B.player_id, B.season, B.week, B.attempts.fillna(0), B.sacks_suffered.fillna(0), B.passing_interceptions.fillna(0)):
+        v = S.setdefault(i, [0., 0., 0.]); before[s, w, i] = passer(v); v[:] = [v[0]*FADE+a+k, v[1]*FADE+k, v[2]*FADE+n]
+    return S, before
+
+def record(B, season):
+    """Quarterbacks' sums up to now: the stored ones plus this season's games"""
+    m = json.load(open("data/kdst_qbs.json")); return passers(B[(B.season > m["through"])&(B.season <= season)], m["qb"])[0]
+
+def faced(S, players, W, out=()):
+    """{team: inputs for the quarterback it is expected to start}: the one with the best forecast this week. S: record(); W: rosters, for the player ids; out: ids of players ruled out"""
+    ids = {str(int(a)): b for a, b in zip(W.sleeper_id, W.gsis_id) if pd.notna(a) and pd.notna(b)}; best = {}
+    for p in players:
+        if p["pos"] == "QB" and p["id"] not in out and p["m"].get("p4", 0) > best.get(p["team"], (0,))[0]: best[p["team"]] = (p["m"]["p4"], p["id"])
+    return {t: passer(S.get(ids.get(i))) for t, (_, i) in best.items()}
+
 class Model:
     def __init__(self, m, lib): self.m = m; self.L = {p: pd.DataFrame(lib[p], columns=KC if p == "K" else DC) for p in ("K","DST")}; self.F = {p: aims(p, L).to_numpy(float) for p, L in self.L.items()}; self.v = {p: points(p, L) for p, L in self.L.items()}
     def predict(self, pos, x):
         m = self.m[pos]; f = {**x}
         if f.get("imp") is None or f.get("oimp") is None: f["imp"], f["oimp"] = 22.5, 22.5
         if f.get("wind") is None: f["wind"] = 0 if f.get("dome") else 7
+        f = {**passer(), **f}
         z = [(f[k]-a)/s for k, a, s in zip(KX[pos], m["mean"], m["sd"])]; return [max(b0+float(np.dot(b, z)), lo) for (b0, *b), lo in zip(m["b"], (.8,.4,8,200) if pos == "DST" else (.3,.1,.05,.05,.8))]
     def forecast(self, pos, x, levels):
         """-> (th, average, quantiles) under the default rules"""
@@ -98,12 +124,12 @@ def games(G, season, week):
         for t, o, h in ((team(x.home_team), team(x.away_team), 1), (team(x.away_team), team(x.home_team), 0)): sg = 2*h-1; out[t] = dict(opp=o, home=h, dome=d, wind=w, imp=(x.total_line+sg*x.spread_line)/2 if ok else None, oimp=(x.total_line-sg*x.spread_line)/2 if ok else None)
     return out
 
-def apply(players, D, G, season, week, M, levels):
-    """Replaces the expert-rank forecast of every kicker and defense in the list. D: table() rows; only games before this week are used."""
+def apply(players, D, G, season, week, M, levels, qbs=None):
+    """Replaces the expert-rank forecast of every kicker and defense in the list. D: table() rows; only games before this week are used. qbs: faced(); without it, or for a team not in it, a typical backup's record is used"""
     D = D[(D.season < season)|((D.season == season)&(D.week < week))]; D = D[D.season >= season-1]; S = games(G, season, week); X = {p: inputs(p, D, S, M.m[p]["avg"]) for p in ("K","DST")}; n = 0
     for p in players:
         if p["pos"] not in X or p["team"] not in X[p["pos"]]: continue
-        th, m, q = M.forecast(p["pos"], X[p["pos"]][p["team"]], levels); p.update(src="kd", book="Vegas totals and recent games", th=th, m=dict(all=round(m, 2)), q=dict(all=[int(round(v*10)) for v in q])); p.pop("mx", None); n += 1
+        th, m, q = M.forecast(p["pos"], {**X[p["pos"]][p["team"]], **(qbs or {}).get(S[p["team"]]["opp"], {})}, levels); p.update(src="kd", book="Vegas totals and recent games", th=th, m=dict(all=round(m, 2)), q=dict(all=[int(round(v*10)) for v in q])); p.pop("mx", None); n += 1
     return n
 
 def stats(season, G):
@@ -118,9 +144,9 @@ def lines(D, season, week):
 if __name__ == "__main__":                                # python pipeline/kdst.py 2026 1 16: gives finished weeks this forecast, from what was known before each of them
     import sys, sources as S
     from ladders import LEVELS
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); s, a, b = map(int, sys.argv[1:4]); G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); D = stats(s, G); M = load()
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); s, a, b = map(int, sys.argv[1:4]); G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); D = stats(s, G); M = load(); B = S.box_scores(s); W = S.csv(f"{S.NFLVERSE}/rosters/roster_{s}.csv")
     for w in range(a, b+1):
-        f = f"data/projections/{s}-{w:02d}.json"; d = json.load(open(f)); n = apply(d["players"], D, G, s, w, M, LEVELS); d["gamma_all"] = [p for p in d.get("gamma_all", []) if p["pos"] not in ("K","DST")]; main = lambda p: p["m"].get("half", p["m"].get("p4", p["m"].get("all", 0))); d["players"].sort(key=main, reverse=True); json.dump(d, open(f, "w"), separators=(",",":"))
+        f = f"data/projections/{s}-{w:02d}.json"; d = json.load(open(f)); n = apply(d["players"], D, G, s, w, M, LEVELS, faced(record(B[(B.season < s)|(B.week < w)], s), d["players"], W)); d["gamma_all"] = [p for p in d.get("gamma_all", []) if p["pos"] not in ("K","DST")]; main = lambda p: p["m"].get("half", p["m"].get("p4", p["m"].get("all", 0))); d["players"].sort(key=main, reverse=True); json.dump(d, open(f, "w"), separators=(",",":"))
         v = f"data/views/{s}-{w:02d}.json"; ids = {p["id"] for p in d["players"] if p["pos"] in ("K","DST")}
         if os.path.exists(v): V = json.load(open(v)); json.dump({t: {i: x for i, x in L.items() if i not in ids} for t, L in V.items()}, open(v, "w"), separators=(",",":"))
         print(w, n)
