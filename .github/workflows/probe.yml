@@ -1,0 +1,21 @@
+name: Probe
+on: { push: { paths: [".github/workflows/probe.yml"] } }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'X'
+          import json,urllib.request,collections
+          g=lambda u:json.loads(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"gridline/1.0"}),timeout=90).read())
+          P=g("https://api.sleeper.app/v1/players/nfl");C=collections.Counter()
+          for p in P.values():
+              if p.get("team") and p.get("position") in("QB","RB","WR","TE","FB"): C[(p["position"],p.get("depth_chart_position"),p.get("depth_chart_order"))]+=1
+          for k,v in sorted(C.items(),key=str): print("C",k,v)
+          for t in("CHI","KC","DAL"):
+              print(t,sorted([(p["position"],str(p.get("depth_chart_position")),p.get("depth_chart_order") or 99,p["full_name"],p.get("injury_status"),p.get("status")) for p in P.values() if p.get("team")==t and p.get("position") in("QB","RB","WR","TE","FB") and p.get("depth_chart_order")]))
+          W=g("https://api.sleeper.app/projections/nfl/2026/17?season_type=regular&position[]=RB&position[]=WR");print("weekly player keys",sorted(W[0]["player"].keys()),W[0]["player"])
+          for u in("https://api.sleeper.app/players/nfl/CHI/depth_chart","https://api.sleeper.com/players/nfl/CHI/depth_chart"):
+              try: print("TEAM",u,json.dumps(g(u))[:1500])
+              except Exception as e: print("TEAM",u,e)
+          X
