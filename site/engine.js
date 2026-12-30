@@ -152,6 +152,27 @@
     (function go(k) { if (k === o.length) return L.every(i => at.includes(i)); for (const i of L) if (!at.includes(i) && (FLEX[slots[o[k]]] || []).includes(players[i].pos)) { at[o[k]] = i; if (go(k + 1)) return true; at[o[k]] = -1; } return L.length < slots.length && go(k + 1); })(0);
     return at;
   }
+  /* Seats a chosen set of players so the spots that can take the most positions go to whoever kicks off last: if someone is scratched late, more of the bench can replace him.
+     players[i].ko: kickoff in ms (null: no game). cur: player -> the slot he is in now; between equal kickoffs whoever is in a flex spot stays, newcomers go next, then the lower average. An empty spot is the widest one possible. */
+  function place(ids, slots, players, cur = {}) {
+    const wide = s => (FLEX[s] || []).length, can = (i, s) => (FLEX[s] || []).includes(players[i].pos), KO = i => players[i].ko ?? -1, stay = i => !cur[i] ? 1.5 : wide(cur[i]);
+    const fits = (L, S) => { const by = Array(S.length).fill(-1); const go = (i, seen_) => { for (let k = 0; k < S.length; k++) if (!seen_[k] && can(i, slots[S[k]])) { seen_[k] = 1; if (by[k] < 0 || go(by[k], seen_)) { by[k] = i; return true; } } return false; }; return L.length <= S.length && L.every(i => go(i, [])); };
+    let S = slots.map((_, k) => k); if (!fits(ids, S)) return seat(ids, slots, players);
+    while (S.length > ids.length) { const k = S.slice().sort((a, b) => wide(slots[b]) - wide(slots[a])).find(k => fits(ids, S.filter(x => x !== k))); S = S.filter(x => x !== k); }
+    const at = Array(slots.length).fill(-1); let L = ids.slice().sort((a, b) => KO(b) - KO(a) || stay(b) - stay(a) || players[a].mean - players[b].mean);
+    while (L.length) { const i = L.shift(), k = S.slice().sort((a, b) => wide(slots[b]) - wide(slots[a]) || (slots[b] === cur[i]) - (slots[a] === cur[i]) || a - b).find(k => can(i, slots[k]) && fits(L, S.filter(x => x !== k))); at[k] = i; S = S.filter(x => x !== k); }
+    return at;
+  }
+  /* The order to show a lineup in: among spots with the same name, earliest kickoff first, then the higher average, then empty spots */
+  function tidy(slots, at, players) {
+    const out = at.slice(); for (const s of new Set(slots)) { const K = slots.map((x, k) => x === s ? k : -1).filter(k => k >= 0), V = K.map(k => at[k] ?? -1).sort((a, b) => (a < 0) - (b < 0) || (a < 0 ? 0 : (players[a].ko ?? Infinity) - (players[b].ko ?? Infinity) || players[b].mean - players[a].mean) || 0); K.forEach((k, j) => { out[k] = V[j]; }); }
+    return out;
+  }
+  /* Who should change spots to get from the current slots to place()'s: [{id, from, to, swap}] for each move into a wider spot. swap: who takes his old one */
+  function moves(at, slots, cur, players) {
+    const wide = s => (FLEX[s] || []).length, now = {}; at.forEach((i, k) => { if (i >= 0) now[i] = slots[k]; }); const used = new Set();
+    return Object.keys(now).map(Number).filter(i => cur[i] && wide(now[i]) > wide(cur[i])).map(i => { const L = Object.keys(now).map(Number).filter(j => j !== i && !used.has(j) && now[j] === cur[i] && cur[j] !== now[j]).sort((a, b) => (cur[b] === now[i]) - (cur[a] === now[i])), j = L[0] ?? null; if (j != null) used.add(j); return { id: i, from: cur[i], to: now[i], swap: j, later: j != null && (players[i].ko ?? -1) > (players[j].ko ?? -1) }; });
+  }
   /* Highest-scoring legal lineup when every player is worth a fixed number. For a given split of the flex spots the top players
      at each position are always best, so checking every split is exact. val(i) is player i's points; returns the chosen ids. */
   function top(ids, slots, posOf, val) {
@@ -225,6 +246,6 @@
     const T = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], d = n - 1, se = Math.sqrt(W.reduce((s, g) => s + (g[0] - m * g[1]) ** 2, 0) * n / d) / N, e = (T[d - 1] || 1.96 + 2.372 / d + 2.8 / d / d) * se; return { m, lo: m - e, hi: m + e, p: m === 0 ? 1 : pval(m / se, d), wk };
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { rng, inGame, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, seat, place, tidy, moves, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

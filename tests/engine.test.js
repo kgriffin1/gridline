@@ -104,3 +104,14 @@ console.log('ok');
   const g = Object.fromEntries([junk, back, star].flatMap(f => T.droppable(job, 0).map(d => [f + '|' + d, [d === scrub ? -.3 : f === back ? .2 : 0, 100]]))); g['|' + scrub] = [-.3, 90]; const lw = { ...job, wk: { before: .5, pts: 95, g } }, L = T.waivers(lw, 0).list, bk = L.find(x => x.add === back); assert(L.every(x => x.drop !== scrub)); assert(bk.gain > .1); const e = T.pickup(lw, 0, back, bk.drop); assert(Math.abs(e.a.gain - bk.gain) < 1e-9 && e.a.before.length === 4 && Math.abs(e.a.after[0] - .7) < 1e-9 && Math.abs(T.sum(e.a.after) - T.sum(e.a.before) - e.a.gain) < 1e-9);
   const z = { ...lw, weeks: [], opp: [] }, y = T.waivers(z, 0).list[0]; assert(y.add === back && Math.abs(y.gain - .2) < 1e-9); const q = T.pickup(z, 0, back, y.drop).a; assert(q.pts[0] === 95 && q.pts[1] === 100 && q.better === 1 && q.before.length === 1);
   console.log('waivers ok, best adds', top.gain.toFixed(2)); }
+
+// seating: the latest kickoffs go in the widest spots
+{ const mk = (...L) => L.map(([pos, ko, mean]) => ({ pos, ko, mean })), S = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'FLEX', 'SUPER_FLEX'], P_ = mk(['QB', 1, 20], ['RB', 1, 15], ['RB', 4, 14], ['WR', 8, 18], ['WR', 1, 12], ['TE', 9, 8], ['WR', 4, 11], ['RB', 1, 9], ['QB', 1, 17], ['WR', 9, 5]);
+  const ids = [0, 1, 2, 3, 4, 5, 6, 7, 8], at = E.place(ids, S, P_), pos = at.map(i => P_[i].pos); assert(ids.every(i => at.includes(i)) && S.every((s, k) => E.FLEX[s].includes(pos[k])) && pos[8] === 'QB' && at[5] === 5 && at.slice(6, 8).includes(3)); // two QBs: one must sit in superflex; the only TE can't leave his spot; the 8 o'clock WR goes to flex
+  // every legal seating: none has later kickoffs, widest spot first
+  const key = a => S.map((s, k) => [E.FLEX[s].length, P_[a[k]].ko]).sort((x, y) => y[0] - x[0] || y[1] - x[1]).map(x => x[1]); let best = null; (function go(k, a) { if (k === S.length) { const v = key(a); if (!best || v.some((x, j) => x > best[j] && v.slice(0, j).every((y, m) => y === best[m]))) best = v; return; } for (const i of ids) if (!a.includes(i) && E.FLEX[S[k]].includes(P_[i].pos)) go(k + 1, [...a, i]); })(0, []); assert.deepStrictEqual(key(at), best);
+  // already right: no moves, however equal kickoffs are seated; one swap when flex holds the early man
+  const F = ['RB', 'WR', 'WR', 'FLEX'], Q = mk(['RB', 1, 10], ['WR', 1, 10], ['WR', 4, 9], ['WR', 4, 15]), mv = cur => E.moves(E.place([0, 1, 2, 3], F, Q, cur), F, cur, Q);
+  assert(mv({ 0: 'RB', 1: 'WR', 2: 'WR', 3: 'FLEX' }).length === 0 && mv({ 0: 'RB', 1: 'WR', 3: 'WR', 2: 'FLEX' }).length === 0); const m = mv({ 0: 'RB', 1: 'FLEX', 2: 'WR', 3: 'WR' }); assert(m.length === 1 && m[0].id === 2 && m[0].swap === 1 && m[0].to === 'FLEX' && m[0].later);
+  const h = E.place([0, 1, 3], F, Q); assert(h[3] === -1 && h[0] === 0); // an open spot is the flex
+  assert.deepStrictEqual(E.tidy(F, [0, 3, 1, 2], Q), [0, 1, 3, 2]); console.log('flex spots ok'); }
