@@ -1,0 +1,21 @@
+name: Playoff odds study
+on: { workflow_dispatch: { inputs: { start: { description: "League ID to start from (not logged)", required: true }, leagues: { description: "How many leagues", default: "300" } } } }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - id: raw          # rosters, scores and brackets stay in the workflow's own storage; only totals are printed
+        uses: actions/cache@v4
+        with: { path: raw, key: "playoffs-${{ inputs.leagues }}-1" }
+      - if: steps.raw.outputs.cache-hit != 'true'
+        env: { N: "${{ inputs.leagues }}" }
+        run: mkdir -p raw; python research/playoffs.py "$N" raw/playoffs.jsonl.gz
+      - run: python research/playoffs.py settings raw/playoffs.jsonl.gz
+      - run: if [ -f research/playoffs.js ]; then node --max-old-space-size=6000 research/playoffs.js raw/playoffs.jsonl.gz; fi
