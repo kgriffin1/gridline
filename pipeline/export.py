@@ -27,8 +27,8 @@ def accuracy(files, A, out):
                 if a is None: continue
                 g = {}
                 for k, q in p["q"].items():
-                    y = float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2)]
-                rows.append([s, w, p["name"], p["pos"], src, 1 if src>1 or (src==0 and p["id"] in live) or (src==1 and p["id"] in used) else 0, p.get("yahoo"), g])
+                    y = float(getattr(a, FM[k])); mine = src>1 or (src==0 and p["id"] in live) or (src==1 and p["id"] in used); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2)]+([round(spread(q),1)] if mine else [])      # the app's own forecast also carries its spread, the yardstick for Z
+                rows.append([s, w, p["name"], p["pos"], src, int(mine), p.get("yahoo"), g])
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
 
 def current(path, model, out, G, A=None):
