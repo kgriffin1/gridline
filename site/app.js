@@ -67,7 +67,8 @@ const above = (Q, x) => { let lo = 0, hi = 1; for (let i = 0; i < 24; i++) { con
 let ST = { st: {} }; const OUT = /^(out|ir|pup|sus|cov|dnr|nfi|na)/i, SB = { Questionable: 'Q', Doubtful: 'D', Out: 'Out' }, stat = id => (ST.st || {})[id], isOut = id => !!stat(id) && OUT.test(stat(id)[0]);
 const badge = id => { const x = stat(id); return x ? ` <span class="st ${isOut(id) ? 'o' : 'q'}" title="${esc(x[0] + (x[1] ? ', ' + x[1] : ''))}">${esc(SB[x[0]] || x[0])}</span>` : ''; }, gam = p => p && p.src === 'gamma' ? ' <span class="gm" title="No props: from expert rankings and matchup">γ</span>' : '';
 /* RB2 = second at his position on his team by projected points, moving up when someone ahead of him is out. A defense's name already says its team. */
-const role = p => p.pos === 'K' || p.pos === 'DST' || !p.slot ? p.pos : p.pos + p.slot, line2 = p => (p.pos === 'DST' ? '' : `<span class="pos ${p.pos}">${role(p)}</span> ${esc(p.team || '')}`) + badge(p.id) + gam(P.get(p.id));
+let DC = {};  // Sleeper's depth charts: id -> [position, number]. Labels only; p.slot, by projected points, is what the simulations use
+const role = p => { const d = DC[p.id]; return d && d[0] === p.pos ? p.pos + d[1] : p.pos; }, line2 = p => (p.pos === 'DST' ? '' : `<span class="pos ${p.pos}">${role(p)}</span> ${esc(p.team || '')}`) + badge(p.id) + gam(P.get(p.id));
 function applyStatus() {
   const Z = Array(101).fill(0), half = p => p.m.half ?? p.m.p4 ?? p.m.all, by = {}; D.players.forEach(p => { p._q ??= p.q; p._m ??= p.m; p.out = isOut(p.id) && ko(p) > now(); p.q = p.out ? Object.fromEntries(Object.keys(p._q).map(k => [k, Z])) : p._q; p.m = p.out ? Object.fromEntries(Object.keys(p._m).map(k => [k, 0])) : p._m; (by[p.team + p.pos] ||= []).push(p); });
   const gone = p => isOut(p.id) && !p.act && !OD.p[p.id] && !(BD.pts && BD.pts[p.id]); // when a starter sits out, the next man takes over his depth spot, and with it his links to other players, for the whole game
@@ -284,7 +285,7 @@ function because(w, pl, field) {
   const P = T.filter(t => t[0] > .0004).sort((x, y) => y[0] - x[0]), k = P.filter(t => t[0] > .3 * P[0][0]).slice(0, 2).map(t => t[1]), body = k.length ? k.join('; ') : 'the two are nearly even in the simulations', g = 100 * w.gain;
   return `Over ${esc(b.name)} (average ${f1(b.mean)}): ${body}. ${g < .3 ? 'Close to a coin flip.' : `Worth +${g.toFixed(1)} points of ${field ? 'survival' : 'win probability'}.`}`;
 }
-const stack = (a, b) => { const r = p => p.pos + (['QB', 'TE', 'K', 'DST'].includes(p.pos) && p.slot === 1 ? '' : p.slot); return a.team === b.team ? `${b.pos === 'QB' ? r(b) + '+' + r(a) : r(a) + '+' + r(b)} stack` : 'same-game link'; };
+const stack = (a, b) => { const r = p => role(p).replace(/^(QB|TE)1$/, '$1'); return a.team === b.team ? `${b.pos === 'QB' ? r(b) + '+' + r(a) : r(a) + '+' + r(b)} stack` : 'same-game link'; };
 const LOCK = '<svg class="lk" viewBox="0 0 16 16" aria-label="Locked"><path d="M4.500 7V5a3.500 3.500 0 0 1 7 0v2M3 7h10v7H3z"/></svg>';
 /* Why a starter belongs in a flex spot */
 const day_ = p => p.ko == null ? 'no game' : new Date(p.ko).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }), slotN = s => SLS[s] || s;
@@ -743,7 +744,7 @@ addEventListener('hashchange', route);
 (async () => {
   try { const j = f => fetch('data/' + f + '.json').then(r => { if (!r.ok) throw Error(f); return r.json(); }); [D, M, A, W, NAMES, K] = await Promise.all(['current', 'model', 'accuracy', 'winprob', 'names', 'stacks'].map(j)); }
   catch { $('upd').textContent = 'Projections didn’t load. Check your connection and reload.'; return; }
-  try { const r = await fetch('data/sleeper.json'); if (r.ok) ST = await r.json(); } catch { } try { const r = await fetch('data/kd.json'); if (r.ok) KD.use(await r.json()); } catch { } { const c = mem.get('st', null); if (c && c.st && (!ST.at || c.at > ST.at)) ST = c; }
+  try { const r = await fetch('data/sleeper.json'); if (r.ok) ST = await r.json(); } catch { } try { const r = await fetch('data/depth.json'); if (r.ok) DC = (await r.json()).dc || {}; } catch { } try { const r = await fetch('data/kd.json'); if (r.ok) KD.use(await r.json()); } catch { } { const c = mem.get('st', null); if (c && c.st && (!ST.at || c.at > ST.at)) ST = c; }
   D.players.forEach(p => { P.set(p.id, p); KO.set(p.team, ko(p)); }); applyStatus(); { const x = mem.get('lgs', null); if (x && x.season === D.season && Array.isArray(x.list)) LL = x; want = mem.get('league', null); bar(); if (mem.get('sleeper', null)) { setHL(want); LC = mem.get('scr', {})[want] || null; } } const n = D.players.filter(p => p.src === 'props').length, nk = D.players.filter(p => p.src === 'kd').length; $('wk').textContent = `Week ${D.week} rankings`; const src = D.players.filter(p => p.src === 'props').map(p => p.asof).sort().pop();
   $('upd').innerHTML = `Updated ${new Date(D.updated).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. ${n} players from props${src ? ' read ' + new Date(src).toLocaleString([], { month: 'short', day: 'numeric' }) : ''}, ${nk ? `${nk} kickers and defenses from Vegas totals, ` : ''}${D.players.length - n - nk} from ${D.players.some(p => p.old) ? 'stand-in rankings until this week’s come out' : 'rankings'}.`;
   hand = hand && hand.mine ? { ...hand, mine: hand.mine.filter(i => P.has(i)), opp: hand.opp.filter(i => P.has(i)) } : null; if (!hand || hand.sample || !(hand.mine.length + hand.opp.length)) hand = sample();

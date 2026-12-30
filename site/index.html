@@ -129,7 +129,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <dt>Range and Source (wide screens)</dt><dd>The bar runs from his 10th to 90th percentile, with a tick at the median. Source says whether betting lines or rankings made the forecast. <a href="#method/rankings">More</a></dd>
 <dt>Tier</dt><dd>A group of players too close to separate. A new tier starts when the current tier’s best player would outscore the next man at least 55% of the time. <a href="#method/tiers">More</a></dd>
 <dt>γ</dt><dd>No betting lines, so his forecast comes from rankings and the matchup. <a href="#method/ranks">More</a></dd>
-<dt>RB1, WR2</dt><dd>His depth spot: his rank at the position on his own team this week, by average points. It moves up when a teammate ahead of him is out. Also on the Matchup tab. <a href="#method/links">More</a></dd>
+<dt>RB1, WR2</dt><dd>His spot on his team’s depth chart, from Sleeper. Also on the Matchup tab. It’s only a label: forecasts and win chances don’t use it. <a href="#method/links">More</a></dd>
 <dt>Q, D, Out, IR</dt><dd>Sleeper’s injury status. Anyone ruled out counts as zero until kickoff. <a href="#method/timing">More</a></dd>
 <dt>Kickers and defenses</dt><dd>Forecast as stats, such as sacks and points allowed, then scored under your league’s own rules. <a href="#method/kd">More</a></dd>
 <dt>Blue, red and green rows</dt><dd>Your players, your opponent’s, and free agents whose games haven’t started.</dd></dl>
@@ -264,7 +264,8 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <h3>How they’re measured</h3><p id="ct"></p>
 <div class="scroll"><table class="mx" id="mx"></table></div><p class="dim sm">Top half: teammates. Bottom half: opponents. Values are correlations × 100, so 30 means +0.30.</p>
 <p>The strongest ones make football sense. Quarterbacks rise with their receivers, both quarterbacks rise together in shootouts, and defenses do well when the opposing quarterback and lead back don’t.</p>
-<h3>Depth spots</h3><p>RB1 and WR1 mean first at the position on his team this week, by forecast points. A third back uses the RB2 numbers, and a fourth receiver the WR3 numbers. If the starter is out, the backup becomes RB1.</p>
+<h3>Depth spots</h3><p>In this table, RB1 and WR1 mean first at the position on his team this week, by forecast points. That’s how the correlations were measured, so the simulations use it too. A third back uses the RB2 numbers, and a fourth receiver the WR3 numbers. If the starter is out, the backup becomes RB1.</p>
+<p>The RB1 and WR2 labels next to players’ names are different. They come from Sleeper’s depth charts, read with every full update. Quarterbacks, backs and tight ends are numbered in the order Sleeper lists them. Receivers follow Sleeper’s WR1, WR2 and WR3 spots, and the backups carry on from WR4, second string first. Sleeper decides where injured players go. Anyone not on the chart shows just his position. The two can disagree: a team’s listed WR2 may have the best forecast of its receivers.</p>
 <p class="tst"><b>Is the RB1/RB2 split worth it?</b> We fitted both versions on eleven seasons and graded them on the twelfth, for each season from 2015 to 2026. Splitting by depth did better in 10 of 12, but the gain is small: about 1% of what using correlations adds in the first place. The clearest reason to split is the opposing defense, at −0.23 with the lead back and −0.10 with his backup.</p>
 <p class="tst"><b>Do backups who step in act like starters?</b> In 391 games where the lead back was out, his replacement’s link to the opposing defense was −0.17 (give or take 0.05). That’s between a regular starter’s −0.25 and a backup’s −0.11, so treating him as the starter is a fair approximation.</p>
 <h3>Drawing a game</h3><p>Players in one NFL game are drawn one at a time, in random order. Each draw takes into account everyone already drawn. For player k, given the draws z<sub>S</sub> so far:</p>
@@ -281,7 +282,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <tr><td>Expected points, rest of season</td><td>When new play-by-play is posted, a few times a week</td></tr>
 <tr><td>New week</td><td>Midnight Eastern between Monday and Tuesday</td></tr></table></div>
 <p>Kickoff times are shown in your device’s time zone.</p>
-<h3>Injuries</h3><p>Statuses come from Sleeper with every update, and “Refresh now” on the Rankings tab reads them on the spot. Anyone listed as out, suspended or on a reserve list counts as zero until kickoff. Questionable players keep their full forecast, though a falling betting line will already pull it down. When a starter is ruled out, the next man at his position moves up one depth spot, which changes how the app links him to other players (<a href="#method/links">section 7</a>).</p>
+<h3>Injuries</h3><p>Statuses come from Sleeper with every update, and “Refresh now” on the Rankings tab reads them on the spot. Anyone listed as out, suspended or on a reserve list counts as zero until kickoff. Questionable players keep their full forecast, though a falling betting line will already pull it down. When a starter is ruled out, the next man at his position moves up one spot in the order the simulations use, which changes how the app links him to other players (<a href="#method/links">section 7</a>).</p>
 <h3>Locking</h3><p>A player’s forecast freezes at his kickoff, and past forecasts are never recalculated from Week 16 of 2026 on. Weeks 1 to 15 were rebuilt later from the prices one hour before each kickoff. Kickers and defenses switched to <a href="#method/kd">their current method</a> in Week 17, so their earlier weeks were rebuilt too.</p>
 </section>
 <section class="ms" id="m-live" data-g="Player forecasts" data-t="During games" data-d="Mixing the score, the clock and live odds">
@@ -433,7 +434,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <tr><td>PropLine</td><td>Sportsbook player props</td></tr>
 <tr><td>FantasyPros, via DynastyProcess</td><td>Expert consensus rankings</td></tr>
 <tr><td>nflverse</td><td>Box scores, kicking and defense stats, play-by-play, schedules, betting totals, snaps, rosters</td></tr>
-<tr><td>Sleeper and ESPN</td><td>Your league, live scores, injury status, Sleeper’s projections for comparison</td></tr>
+<tr><td>Sleeper and ESPN</td><td>Your league, live scores, injury status, Sleeper’s projections for comparison, team depth charts</td></tr>
 <tr><td>azcal/mbm-nfl, dkaps6/imtiredofthis</td><td>Archived lines for the study of sportsbook weights</td></tr>
 <tr><td>dkori/odds-derived-ff-projections</td><td>The FanDuel-based archive on the Accuracy tab, and ideas for the simulation</td></tr></table></div>
 <p>The trade tools follow the approach Fantasy God Mode describes, and expected points the one ESPN describes. Neither publishes its code, so the numbers underneath are our own.</p>

@@ -133,6 +133,25 @@ def sleeper_status(path, season, week, rows=None):
     assert len(st) > 20, "hardly anyone hurt: the format may have changed"
     json.dump({"at": now.strftime("%Y-%m-%dT%H:%MZ"), "st": st}, open(path, "w"), separators=(",", ":"))
 
+CHART, CLUBS = "https://api.sleeper.app/players/nfl/{}/depth_chart", "ARI ATL BAL BUF CAR CHI CIN CLE DAL DEN DET GB HOU IND JAX KC LAC LAR LV MIA MIN NE NO NYG NYJ PHI PIT SEA SF TB TEN WAS".split()
+
+def spots(c):
+    """One team's Sleeper depth chart -> {id: [position, number]}. Quarterbacks, backs and tight ends count along their row. Receivers have a row per spot: WR1, WR2 and WR3 are the starters, then the second string in the same order, and so on."""
+    w = sorted((k for k in c if re.fullmatch(r"WR\d*", k)), key=lambda k: int(k[2:] or 1)); rows = {p: list(c.get(p) or []) for p in ("QB","RB","TE")}
+    rows["WR"] = [c[k][i] for i in range(max([len(c[k] or []) for k in w] or [0])) for k in w if i < len(c[k] or [])]; out = {}
+    for p, L in rows.items():
+        for n, i in enumerate(dict.fromkeys(map(str, L)), 1): out.setdefault(i, [p, n])
+    return out
+
+def depth_charts(path, load=None):
+    """Every team's depth chart as Sleeper shows it, for the RB1 and WR2 labels only. If any team fails, the last file stays."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6) as ex: C = list(ex.map(load or (lambda t: json.loads(get(CHART.format(t))[0])), CLUBS))
+    dc = {}
+    for t, c in zip(CLUBS, C):
+        s = spots(c); assert {"QB","RB","WR","TE"} <= {p for p, _ in s.values()}, f"{t}: no full depth chart"; dc.update(s)
+    json.dump({"at": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%MZ"), "dc": dc}, open(path, "w"), separators=(",", ":"))
+
 HALF = dict(pass_yd=.04, pass_td=4, pass_int=-1, pass_2pt=2, rush_yd=.1, rush_td=6, rush_2pt=2, rec=.5, rec_yd=.1, rec_td=6, rec_2pt=2, fum_lost=-2)
 def sleeper_points(rows):
     """Sleeper's projection for each player in half PPR with 4-point passing touchdowns"""

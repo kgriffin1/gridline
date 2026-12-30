@@ -85,6 +85,7 @@ def main():
     attempt("breakdown", lambda: breakdown.update(season, week, trace, json.load(open(path))["players"], now), log)
     attempt("views", lambda: views.update(season, week, json.load(open(path))["players"], sched, now), log)
     attempt("sleeper_status", lambda: S.sleeper_status("site/data/sleeper.json", season, week), log)
+    attempt("depth_charts", lambda: S.depth_charts("site/data/depth.json"), log)
     if box is not None: print("xfp:", attempt("xfp", lambda: xfp.update(season, box, W, G), log))
     rebuilt = attempt("history", lambda: catch_up(season, week, G, model, box), log); print("rebuilt", rebuilt); keep = keep or bool(rebuilt)
     def grade():

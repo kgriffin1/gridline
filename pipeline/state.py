@@ -3,7 +3,7 @@ committed once a day, right after a kickoff (which is when forecasts lock), when
 import json, os, shutil, datetime as dt
 
 DIR = "state"
-def files(season, week): return [f"data/projections/{season}-{week:02d}.json", f"data/views/{season}-{week:02d}.json", "site/data/sleeper.json", f"data/sleeper_miss/{season}.json", "site/data/research.json", *[f"site/data/outlook/{season}-{w:02d}.json" for w in (week-1, week)], "site/data/status.json"]
+def files(season, week): return [f"data/projections/{season}-{week:02d}.json", f"data/views/{season}-{week:02d}.json", "site/data/sleeper.json", "site/data/depth.json", f"data/sleeper_miss/{season}.json", "site/data/research.json", *[f"site/data/outlook/{season}-{w:02d}.json" for w in (week-1, week)], "site/data/status.json"]
 def read(p):
     try: return json.load(open(p))
     except Exception: return {}
