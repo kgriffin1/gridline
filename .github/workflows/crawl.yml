@@ -1,13 +1,13 @@
 name: League crawl
 on:
   workflow_dispatch:
-    inputs: { user: { description: "Sleeper user to start from (never printed or saved)", required: true }, leagues: { description: "How many leagues", default: "200" }, save: { description: "Publish the result", type: boolean, default: false } }
+    inputs: { user: { description: "Sleeper user to start from (never printed or saved)", required: true }, leagues: { description: "How many leagues", default: "1000" }, save: { description: "Publish the result", type: boolean, default: false } }
 permissions: { contents: write }
 concurrency: { group: lineups, cancel-in-progress: false }
 jobs:
   crawl:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
@@ -16,14 +16,14 @@ jobs:
       - run: pip install -r requirements.txt
       - id: raw          # lineups and Sleeper's projections stay in the workflow's own storage; only totals are published
         uses: actions/cache/restore@v4
-        with: { path: raw, key: "crawl-${{ inputs.leagues }}-1" }
+        with: { path: raw, key: "crawl-${{ inputs.leagues }}-2" }
       - if: steps.raw.outputs.cache-hit != 'true'
         env: { N: "${{ inputs.leagues }}" }
-        run: mkdir -p raw; python pipeline/crawl.py "$N" raw/crawl.json.gz
+        run: mkdir -p raw; python pipeline/crawl.py "$N" raw/crawl.jsonl.gz
       - if: steps.raw.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
-        with: { path: raw, key: "crawl-${{ inputs.leagues }}-1" }
-      - run: node --max-old-space-size=6000 pipeline/lineups.js raw/crawl.json.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
+        with: { path: raw, key: "crawl-${{ inputs.leagues }}-2" }
+      - run: node --max-old-space-size=6000 pipeline/lineups.js raw/crawl.jsonl.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
       - if: inputs.save
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

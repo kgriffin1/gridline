@@ -23,7 +23,7 @@ const memo = new Map(), board = (y, w, s, key) => { const k = y + ':' + w + ':' 
 function run(Y, proj, l, R, miss) {
   const s = rules(Y.scoring), key = JSON.stringify(Y.scoring), slots = Y.slots.filter(k => E.FLEX[k]), win = (a, b) => a > b ? 1 : a === b ? .5 : 0;
   for (const w in Y.weeks) { if (!ours(Y.season).wk[w] || !proj[w]) continue; const { P, W } = board(Y.season, w, s, key), T = Y.weeks[w], val = {}; for (const i in proj[w]) if (P[i]) val[i] = points(proj[w][i], Y.scoring, P[i].pos);
-    T.forEach(t => { for (const i in t.pp) if (P[i]) P[i].pts = t.pp[i]; }); if (miss) T.forEach(t => t.p.forEach(i => { const p = P[i]; if (p && p.played && p.mean >= 6 && val[i] >= 6) miss.push([Math.abs(p.pts - p.mean), Math.abs(p.pts - val[i])]); }));
+    T.forEach(t => { for (const i in t.pp) if (P[i]) P[i].pts = t.pp[i]; }); if (miss) T.forEach(t => t.p.forEach(i => { const p = P[i]; if (p && p.played && p.mean >= 6 && val[i] >= 6) { miss[0] += Math.abs(p.pts - p.mean); miss[1] += Math.abs(p.pts - val[i]); miss[2]++; } }));
     for (const t of T) { const o = t.m != null && T.find(u => u !== t && u.m === t.m); if (!o || !(o.pts > 0)) continue; const sum = ids => ids.reduce((a, i) => a + P[i].pts, 0), on = x => x.s.filter(i => P[i]), rest = t.pts - sum(on(t)), ids = t.p.filter(i => P[i] && (P[i].has ? P[i].played : val[i] > 0)), pl = E.top(ids.filter(i => val[i] > 0), slots, i => P[i].pos, i => val[i]);
       const gl = E.follow({ slots, ids, opp: on(o), val }, W, P, C), av = E.follow({ slots, ids, opp: on(o), val }, W, P, C, 'av'), a = sum(gl) + rest, b = sum(pl) + rest;
       R.push({ w: Y.season * 100 + +w, l, a: win(a, o.pts), b: win(b, o.pts), c: win(t.pts, o.pts), v: win(sum(av) + rest, o.pts), pa: a - b, pv: sum(av) + rest - b, pc: a - t.pts, claim: chance(gl, on(o), P) - chance(pl, on(o), P), n: gl.filter(i => !pl.includes(i)).length, short: slots.length - gl.length, shp: slots.length - pl.length, idp: Y.slots.length }); } }
@@ -34,13 +34,15 @@ function sums(R) {
 }
 /* lineups.py's file: one contest, every league with the same rules */
 const contest = X => { const R = []; X.leagues.forEach((L, l) => run({ season: X.season, slots: X.slots, scoring: X.scoring, weeks: Object.fromEntries(X.weeks.map((w, n) => [w, L[n] || []])) }, X.proj, l, R)); return R; };
-if (require.main === module) {
-  const X = JSON.parse(zlib.gunzipSync(fs.readFileSync(IN))), old = fs.existsSync(SITE + 'data/lineups.json') ? (o => o.wins ? { contest: o } : o)(read('lineups.json')) : {}, slim = r => Object.fromEntries(['games', 'n', 'weeks', 'leagues', 'wins', 'p', 'pts', 'pPts', 'overStarted', 'sleeperOverStarted', 'claim', 'same', 'swaps'].map(k => [k, r[k]])); let out;
-  if (X.proj[WEEKS.season]) { // crawl.py's file: leagues with their earlier seasons
-    const R = [], M = {}; X.leagues.forEach((H, l) => H.forEach(Y => run(Y, X.proj[Y.season], l, R, M[Y.season] ||= []))); const is = y => R.filter(r => Math.floor(r.w / 100) === y), now = sums(is(WEEKS.season)), past = sums(R.filter(r => r.w < WEEKS.season * 100)), all = sums(R);
-    console.log('this season', JSON.stringify(now)); console.log('earlier', JSON.stringify(past)); console.log('all', JSON.stringify(all)); for (const y of Object.keys(M).sort()) { const z = sums(is(+y)); console.log(y, 'average miss: ours', avg(M[y].map(x => x[0])).toFixed(3), 'Sleeper', avg(M[y].map(x => x[1])).toFixed(3), JSON.stringify([z.n, z.leagues, z.weeks, z.wins, z.p, z.pts])); }
+async function main() {
+  const old = fs.existsSync(SITE + 'data/lineups.json') ? (o => o.wins ? { contest: o } : o)(read('lineups.json')) : {}, slim = r => Object.fromEntries(['games', 'n', 'weeks', 'leagues', 'wins', 'p', 'pts', 'pPts', 'overStarted', 'sleeperOverStarted', 'claim', 'same', 'swaps'].map(k => [k, r[k]])); let out;
+  if (/jsonl/.test(IN)) { // crawl.py's file: Sleeper's projections on the first line, then a league with its earlier seasons on each
+    const R = [], M = {}; let proj = null, l = 0; for await (const line of require('readline').createInterface({ input: fs.createReadStream(IN).pipe(zlib.createGunzip()), crlfDelay: Infinity })) { if (!line) continue; const X = JSON.parse(line); if (!proj) { proj = X.proj; continue; } X.forEach(Y => run(Y, proj[Y.season], l, R, M[Y.season] ||= [0, 0, 0])); l++; }
+    const is = y => R.filter(r => Math.floor(r.w / 100) === y), now = sums(is(WEEKS.season)), past = sums(R.filter(r => r.w < WEEKS.season * 100)), all = sums(R);
+    console.log('this season', JSON.stringify(now)); console.log('earlier', JSON.stringify(past)); console.log('all', JSON.stringify(all)); for (const y of Object.keys(M).sort()) { const z = sums(is(+y)), m = M[y]; console.log(y, 'average miss: ours', (m[0] / m[2]).toFixed(3), 'Sleeper', (m[1] / m[2]).toFixed(3), JSON.stringify([z.n, z.leagues, z.weeks, z.wins, z.p, z.pts])); }
     const ys = Object.keys(M).map(Number).filter(y => y < WEEKS.season); out = { ...old, crawl: { now: slim(now), past: { ...slim(past), first: Math.min(...ys), last: Math.max(...ys) }, all: slim(all) } };
-  } else { const r = sums(contest(X)); console.log('result', JSON.stringify(r)); out = { ...old, contest: { first: Math.min(...X.weeks), last: Math.max(...X.weeks), ...slim(r) } }; }
+  } else { const X = JSON.parse(zlib.gunzipSync(fs.readFileSync(IN))), r = sums(contest(X)); console.log('result', JSON.stringify(r)); out = { ...old, contest: { first: Math.min(...X.weeks), last: Math.max(...X.weeks), ...slim(r) } }; }
   if (OUT) fs.writeFileSync(OUT, JSON.stringify(out));
 }
+if (require.main === module) main();
 module.exports = { run, sums, contest, players, rules, points };
