@@ -1,0 +1,31 @@
+name: League crawl
+on:
+  workflow_dispatch:
+    inputs: { user: { description: "Sleeper user to start from (never printed or saved)", required: true }, leagues: { description: "How many leagues", default: "200" }, save: { description: "Publish the result", type: boolean, default: false } }
+permissions: { contents: write }
+concurrency: { group: lineups, cancel-in-progress: false }
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - id: raw          # lineups and Sleeper's projections stay in the workflow's own storage; only totals are published
+        uses: actions/cache/restore@v4
+        with: { path: raw, key: "crawl-${{ inputs.leagues }}-1" }
+      - if: steps.raw.outputs.cache-hit != 'true'
+        env: { N: "${{ inputs.leagues }}" }
+        run: mkdir -p raw; python pipeline/crawl.py "$N" raw/crawl.json.gz
+      - if: steps.raw.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: raw, key: "crawl-${{ inputs.leagues }}-1" }
+      - run: node --max-old-space-size=6000 pipeline/lineups.js raw/crawl.json.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
+      - if: inputs.save
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/lineups.json
+          git diff --cached --quiet || { git commit -m "Lineup test"; git pull --rebase -q; git push; }

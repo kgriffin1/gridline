@@ -219,10 +219,10 @@
     if (!isFinite(t)) return 0; const a = Math.atan(Math.abs(t) / Math.sqrt(d)), c = Math.cos(a) ** 2; let x = d % 2 ? Math.cos(a) : 1, s = d === 1 ? 0 : x; for (let k = d % 2 ? 3 : 2; k <= d - 2; k += 2) { x *= c * (k - 1) / k; s += x; }
     return Math.min(1, Math.max(0, 1 - (d % 2 ? 2 / Math.PI * (a + Math.sin(a) * s) : Math.sin(a) * s)));
   }
-  /* Average of L = [[week, value]..] with its 95% range and the p value against no difference. Teams in the same week share players, so each week counts as one observation */
+  /* Average of L = [[week, value]..] with its 95% range and the p value against no difference. Teams in the same week share players, so a week is one observation, weighted by its number of games */
   function weekly(L) {
-    const by = new Map(); for (const [w, v] of L) by.set(w, [...(by.get(w) || []), v]); const x = [...by.values()].map(a => a.reduce((s, v) => s + v, 0) / a.length), n = x.length, m = x.reduce((s, v) => s + v, 0) / (n || 1); if (n < 3) return { m, lo: null, hi: null, p: null, wk: x };
-    const T = [12.71, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], se = Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / (n - 1) / n), e = T[Math.min(n - 1, 17) - 1] * se; return { m, lo: m - e, hi: m + e, p: m === 0 ? 1 : pval(m / se, n - 1), wk: x };
+    const by = new Map(); for (const [w, v] of L) { const g = by.get(w) || [0, 0]; g[0] += v; g[1]++; by.set(w, g); } const W = [...by.values()], n = W.length, N = L.length, m = L.reduce((s, x) => s + x[1], 0) / (N || 1), wk = W.map(g => g[0] / g[1]); if (n < 3) return { m, lo: null, hi: null, p: null, wk };
+    const T = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], d = n - 1, se = Math.sqrt(W.reduce((s, g) => s + (g[0] - m * g[1]) ** 2, 0) * n / d) / N, e = (T[d - 1] || 1.96 + 2.372 / d + 2.8 / d / d) * se; return { m, lo: m - e, hi: m + e, p: m === 0 ? 1 : pval(m / se, d), wk };
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
   const api = { rng, inGame, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, seat, explain, winp, sum, draw, cdf, FLEX, POS };
