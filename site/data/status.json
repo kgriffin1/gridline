@@ -1,26 +1,26 @@
 {
- "at": "2026-12-30T11:06Z",
+ "at": "2026-12-30T12:02Z",
  "week": 17,
- "props": 214,
+ "props": 215,
  "rankings": 310,
  "sources": {
   "kalshi": "ok",
-  "kalshi_quotes": 1873,
-  "propline_requests_left": 524,
+  "kalshi_quotes": 1881,
+  "propline_requests_left": 507,
   "propline_games": 16,
   "propline": "ok",
-  "propline_quotes": 10121,
+  "propline_quotes": 10002,
   "propline_players_by_stat": {
    "fum": 16,
    "ints": 43,
    "pass_tds": 52,
    "pass_yds": 53,
-   "rec": 302,
-   "rec_yds": 302,
+   "rec": 303,
+   "rec_yds": 303,
    "rush_yds": 153,
-   "tds": 318
+   "tds": 319
   },
-  "propline_players": 471,
+  "propline_players": 470,
   "rankings": "ok",
   "box_scores": "ok",
   "kicker_defense_stats": "ok",
@@ -39,93 +39,13 @@
   "grading": "ok"
  },
  "coverage": {
-  "MIN-NYJ": {
-   "pass_yds": 1,
-   "pass_tds": 1,
-   "rush_yds": 4,
-   "rec_yds": 11,
-   "rec": 0,
-   "tds": 15
-  },
-  "GB-HOU": {
-   "pass_yds": 0,
-   "pass_tds": 0,
-   "rush_yds": 0,
-   "rec_yds": 0,
-   "rec": 0,
-   "tds": 0
-  },
   "KC-LAC": {
    "pass_yds": 2,
    "pass_tds": 2,
    "rush_yds": 5,
    "rec_yds": 13,
    "rec": 0,
-   "tds": 15
-  },
-  "ARI-LV": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 3,
-   "rec_yds": 7,
-   "rec": 0,
-   "tds": 15
-  },
-  "CHI-DET": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 3,
-   "rec_yds": 10,
-   "rec": 0,
-   "tds": 14
-  },
-  "PIT-TEN": {
-   "pass_yds": 0,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 7,
-   "rec": 0,
-   "tds": 8
-  },
-  "PHI-SF": {
-   "pass_yds": 1,
-   "pass_tds": 2,
-   "rush_yds": 3,
-   "rec_yds": 5,
-   "rec": 0,
-   "tds": 12
-  },
-  "DAL-NYG": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 5,
-   "rec": 0,
-   "tds": 18
-  },
-  "BUF-MIA": {
-   "pass_yds": 0,
-   "pass_tds": 2,
-   "rush_yds": 4,
-   "rec_yds": 10,
-   "rec": 0,
-   "tds": 13
-  },
-  "ATL-NO": {
-   "pass_yds": 0,
-   "pass_tds": 1,
-   "rush_yds": 3,
-   "rec_yds": 8,
-   "rec": 0,
-   "tds": 10
-  },
-  "BAL-CIN": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 6,
-   "rec_yds": 10,
-   "rec": 10,
-   "tds": 22
+   "tds": 16
   },
   "CLE-IND": {
    "pass_yds": 0,
@@ -135,13 +55,21 @@
    "rec": 0,
    "tds": 14
   },
-  "DEN-NE": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 5,
-   "rec_yds": 12,
+  "GB-HOU": {
+   "pass_yds": 0,
+   "pass_tds": 0,
+   "rush_yds": 0,
+   "rec_yds": 0,
    "rec": 0,
-   "tds": 14
+   "tds": 0
+  },
+  "MIN-NYJ": {
+   "pass_yds": 1,
+   "pass_tds": 1,
+   "rush_yds": 4,
+   "rec_yds": 11,
+   "rec": 0,
+   "tds": 15
   },
   "CAR-SEA": {
    "pass_yds": 2,
@@ -151,6 +79,22 @@
    "rec": 0,
    "tds": 14
   },
+  "DAL-NYG": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 5,
+   "rec": 0,
+   "tds": 18
+  },
+  "BAL-CIN": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 6,
+   "rec_yds": 10,
+   "rec": 10,
+   "tds": 22
+  },
   "LA-TB": {
    "pass_yds": 2,
    "pass_tds": 2,
@@ -159,6 +103,54 @@
    "rec": 0,
    "tds": 18
   },
+  "ARI-LV": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 3,
+   "rec_yds": 7,
+   "rec": 0,
+   "tds": 15
+  },
+  "DEN-NE": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 5,
+   "rec_yds": 12,
+   "rec": 0,
+   "tds": 14
+  },
+  "CHI-DET": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 3,
+   "rec_yds": 10,
+   "rec": 0,
+   "tds": 14
+  },
+  "PHI-SF": {
+   "pass_yds": 1,
+   "pass_tds": 2,
+   "rush_yds": 3,
+   "rec_yds": 5,
+   "rec": 0,
+   "tds": 12
+  },
+  "ATL-NO": {
+   "pass_yds": 0,
+   "pass_tds": 1,
+   "rush_yds": 3,
+   "rec_yds": 8,
+   "rec": 0,
+   "tds": 10
+  },
+  "BUF-MIA": {
+   "pass_yds": 0,
+   "pass_tds": 2,
+   "rush_yds": 4,
+   "rec_yds": 10,
+   "rec": 0,
+   "tds": 13
+  },
   "JAX-WAS": {
    "pass_yds": 2,
    "pass_tds": 2,
@@ -166,6 +158,14 @@
    "rec_yds": 6,
    "rec": 0,
    "tds": 19
+  },
+  "PIT-TEN": {
+   "pass_yds": 0,
+   "pass_tds": 2,
+   "rush_yds": 5,
+   "rec_yds": 7,
+   "rec": 0,
+   "tds": 8
   }
  }
 }
