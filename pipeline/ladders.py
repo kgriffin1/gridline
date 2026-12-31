@@ -1,6 +1,6 @@
 """Turns prop prices into one distribution per stat, then into fantasy-point quantiles."""
 import numpy as np
-from scipy.stats import norm, nbinom, poisson, binom
+from scipy.stats import norm, nbinom, poisson, binom, gamma
 from scipy.optimize import minimize
 
 LEVELS = np.r_[.001, np.arange(1, 100)/100, .999]
@@ -92,6 +92,12 @@ class Carries:
     """Rushing yards for someone who often gets no carry: zero, or an exponential amount."""
     def __init__(self, mean, if_any): self.a = max(if_any, mean/.95); self.p = min(max(mean, 0)/self.a, .95)
     def ppf(self, u): v = np.maximum((np.asarray(u)-(1-self.p))/max(self.p, 1e-9), 0); return -np.log(np.maximum(1-v, 1e-6))*self.a
+
+WIDE = {"pass_yds":(-.442,1.378), "QB":(.145,.841), "RB":(-.077,1.271)}      # gamma shape of yards for a given average m: exp(a + b log(m/30)); rushing by position
+class Gamma:
+    """Yards around an average, rounded to whole yards, so a small average means many zeros"""
+    def __init__(self, mean, t): self.m = max(mean, .01); self.a = float(np.exp(np.clip(t[0]+t[1]*np.log(self.m/30), -4, 5)))
+    def ppf(self, u): return np.maximum(np.round(gamma.ppf(u, self.a, scale=self.m/self.a)), 0)
 
 class PerCatch:
     """Receiving yards with no market: added up catch by catch, so no catches means no yards."""

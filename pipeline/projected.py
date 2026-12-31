@@ -4,18 +4,12 @@ simulated together as they are for players with lines (ladders.simulate). On 3,2
 import numpy as np, pandas as pd
 import health, skill
 from common import key
-from scipy.stats import binom, gamma
-from ladders import Carries, Negbin, PerCatch, fit, quantiles, simulate
+from scipy.stats import binom
+from ladders import WIDE, Carries, Gamma, Negbin, PerCatch, fit, quantiles, simulate
 
 TOP = {"QB":36,"RB":70,"WR":95,"TE":45}; LEAST = 1.       # how many are listed at each position, and the half-PPR points it takes
 HALF = dict(pass_yd=.04, pass_td=4, pass_int=-1, rush_yd=.1, rush_td=6, rec=.5, rec_yd=.1, rec_td=6, fum_lost=-2)
-WIDE = {"pass_yds":(-.442,1.378), "QB":(.145,.841), "RB":(-.077,1.271)}      # gamma shape of yards for a given average m: exp(a + b log(m/30)); rushing by position
 CATCH, EACH = {"RB":5.3,"WR":10.1,"TE":8.3}, {"RB":.807,"WR":1.304,"TE":1.643}      # negative binomial size of catches; gamma shape of the yards on each
-
-class Gamma:
-    """Yards around an average, rounded to whole yards, so a small average means many zeros"""
-    def __init__(self, mean, t): self.m = max(mean, .01); self.a = float(np.exp(np.clip(t[0]+t[1]*np.log(self.m/30), -4, 5)))
-    def ppf(self, u): return np.maximum(np.round(gamma.ppf(u, self.a, scale=self.m/self.a)), 0)
 
 class Binom:
     """Passing touchdowns: a little narrower than Poisson"""

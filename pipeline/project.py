@@ -2,7 +2,7 @@
 import json, os, sys, datetime as dt
 import numpy as np, pandas as pd
 from common import key, team
-from ladders import fit, blend, simulate, quantiles, YARDS, LEVELS, Negbin, Carries, PerCatch
+from ladders import fit, blend, simulate, quantiles, YARDS, LEVELS, WIDE, Gamma, Negbin, Carries, PerCatch
 from usage import fill
 import breakdown
 
@@ -45,7 +45,7 @@ def impute(pos, D, model, f=None, own=None):
     u = (np.arange(2000)+.5)/2000; mean = {k: float(v.ppf(u).mean()) for k, v in D.items()}
     pois = lambda m: fit("rec", [(1, 1-np.exp(-max(m, .02)), 1)]); yards = lambda st, m: fit(st, [(max(2, round(m*.85)), .5, 1)])
     def put(k, m, d): E.append(k); D[k], mean[k] = d, m
-    if "rush_yds" not in D: m = reg("rush_yds"); put("rush_yds", m, yards("rush_yds", m) if pos == "QB" else Carries(m, us["wr_rush_if_any"]))
+    if "rush_yds" not in D: m = reg("rush_yds"); put("rush_yds", m, yards("rush_yds", m) if pos == "QB" else Gamma(m, WIDE["RB"]) if pos == "RB" else Carries(m, us["wr_rush_if_any"]))
     if pos == "QB":
         if "pass_tds" not in D: m = reg("pass_tds"); put("pass_tds", m, pois(m))
     else:
