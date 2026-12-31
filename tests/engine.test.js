@@ -86,7 +86,12 @@ console.log('ok');
     for (const [me, t] of [[b.best.ids, d.best.ids], [cur, nw]]) assert(p(me, t) - Math.min(...all.map(S => p(me, S))) < .0045, 'nothing he could set beats me clearly more often'); return d.best.ids.map(i => i - n).sort().join(); };
   const big = [mk('QB', 'A', 24, 4), mk('WR', 'B', 20, 4), mk('WR', 'C', 19, 4), mk('RB', 'D', 12, 4)], few = [mk('QB', 'E', 14, 4), mk('WR', 'F', 9, 1), mk('WR', 'G', 9, 1), mk('RB', 'H', 8.6, 12)];
   assert(run(big, few, [0, 1, 2], [0, 1, 2]).includes('3')); assert.strictEqual(run(big, few, [0, 1, 3], [0, 1, 3], [1]).includes('1'), true); // an underdog wants the wide range, though it averages less
-  assert.strictEqual(run(few, big, [0, 1, 2], [0, 1, 2]), '0,1,2'); run(few, big, [0, 1, 3], [0, 1, 3]); console.log('opponent\'s best lineup ok'); }
+  assert.strictEqual(run(few, big, [0, 1, 2], [0, 1, 2]), '0,1,2'); run(few, big, [0, 1, 3], [0, 1, 3]); 
+  // matching pennies: he's the favorite and wants my receiver's quarterback, I'm the underdog and want the other receiver. No pair holds, so mine is the best worst case.
+  const CC = JSON.parse(JSON.stringify(C)), pl = [mk('WR', 'P', 12, 7), mk('WR', 'R', 12.3, 8), mk('WR', 'M', 9, 1), mk('QB', 'P', 19, 7), mk('QB', 'R', 18.9, 7), mk('RB', 'X', 3, 3), mk('RB', 'Y', 8, 3)];
+  const job = { players: pl, C: CC, N: 10000, slots: ['WR', 'RB'], locked: [], cand: [0, 1, 2, 5], current: [0, 5], opponents: [[3, 6]], fa: [], rival: { slots: ['QB', 'RB'], locked: [], cand: [3, 4, 6], current: [3, 6] } }, f = E.solve(job), d = E.duel(job, f), W = [1, 1001].map(k => E.simulate(pl, CC, 10000, k + 10));
+  const p = (a, b, X = W) => X.reduce((t, F) => { let w = 0; for (let s = 0; s < 10000; s++) { let x = 0; for (const i of a) x += F[i][s]; for (const i of b) x -= F[i][s]; w += x > 0 ? 1 : x === 0 ? .5 : 0; } return t + w / 10000 / X.length; }, 0), floor = w => Math.min(p([w, 5], [3, 6]), p([w, 5], [4, 6]));
+  assert(d.best.loop, 'this one never settles'); const m = d.best.r.best.ids.find(i => i < 3); assert(floor(m) >= Math.max(floor(0), floor(1), floor(2)) - .002 - 1e-9, 'best worst case'); assert(d.best.r.best.p <= (d.cur || f).best.p + 1e-9); assert(p([m, 5], d.best.ids, [W[1]]) <= Math.min(p([m, 5], [3, 6], [W[1]]), p([m, 5], [4, 6], [W[1]])) + .002 + 1e-9, 'he gives his best answer'); console.log('opponent\'s best lineup ok'); }
 
 // 8. games in progress
 { const f = E.inGame, L = { pts: 10, left: .5, m0: 12 }, Q = Array.from({ length: 101 }, (_, i) => 100 + i), avg = L => { let t = 0; for (let i = 0; i < 1000; i++) t += f(L, 24 * (i + .5) / 1000, (i + .5) / 1000); return t / 1000; };
