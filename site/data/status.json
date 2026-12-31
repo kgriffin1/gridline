@@ -1,30 +1,31 @@
 {
- "at": "2026-12-31T19:31Z",
+ "at": "2026-12-31T23:13Z",
  "week": 17,
- "props": 235,
+ "props": 237,
  "projected": 242,
  "sources": {
-  "propline_requests_left": 711,
+  "propline_requests_left": 685,
   "propline_games": 16,
   "propline": "ok",
-  "exchange_lines": 2885,
-  "sportsbook_lines": 11377,
+  "exchange_lines": 3117,
+  "sportsbook_lines": 11569,
   "players_by_stat": {
-   "fum": 18,
-   "ints": 58,
+   "fum": 19,
+   "ints": 59,
    "pass_tds": 64,
    "pass_yds": 68,
-   "rec": 368,
-   "rec_yds": 381,
-   "rush_yds": 195,
-   "tds": 343
+   "rec": 360,
+   "rec_yds": 372,
+   "rush_yds": 193,
+   "tds": 351
   },
   "sleeper_players": "ok",
   "propline_injuries": "ok",
   "injuries_changed_since_daily": {
-   "news": 1
+   "cleared": 4,
+   "news": 13
   },
-  "moved_up": 19,
+  "moved_up": 21,
   "box_scores": "ok",
   "snap_counts": "ok",
   "practice_reports": "ok",
@@ -41,53 +42,13 @@
   "grading": "ok"
  },
  "coverage": {
-  "CAR-SEA": {
+  "CHI-DET": {
    "pass_yds": 4,
    "pass_tds": 4,
-   "rush_yds": 10,
-   "rec_yds": 17,
-   "rec": 17,
-   "tds": 20
-  },
-  "KC-LAC": {
-   "pass_yds": 5,
-   "pass_tds": 4,
-   "rush_yds": 14,
-   "rec_yds": 31,
-   "rec": 25,
-   "tds": 21
-  },
-  "DAL-NYG": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 13,
-   "rec_yds": 17,
-   "rec": 17,
-   "tds": 23
-  },
-  "BAL-CIN": {
-   "pass_yds": 6,
-   "pass_tds": 4,
-   "rush_yds": 14,
-   "rec_yds": 35,
-   "rec": 33,
-   "tds": 22
-  },
-  "ARI-LV": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 9,
-   "rec_yds": 21,
-   "rec": 21,
-   "tds": 23
-  },
-  "MIN-NYJ": {
-   "pass_yds": 2,
-   "pass_tds": 2,
-   "rush_yds": 10,
+   "rush_yds": 11,
    "rec_yds": 24,
    "rec": 24,
-   "tds": 19
+   "tds": 20
   },
   "PIT-TEN": {
    "pass_yds": 4,
@@ -95,31 +56,79 @@
    "rush_yds": 10,
    "rec_yds": 18,
    "rec": 18,
-   "tds": 20
+   "tds": 22
   },
-  "PHI-SF": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 7,
-   "rec_yds": 11,
-   "rec": 11,
-   "tds": 24
-  },
-  "CHI-DET": {
+  "CAR-SEA": {
    "pass_yds": 4,
    "pass_tds": 4,
    "rush_yds": 11,
-   "rec_yds": 24,
-   "rec": 24,
-   "tds": 19
+   "rec_yds": 17,
+   "rec": 17,
+   "tds": 20
   },
   "DEN-NE": {
    "pass_yds": 4,
    "pass_tds": 4,
-   "rush_yds": 12,
+   "rush_yds": 11,
    "rec_yds": 27,
    "rec": 27,
    "tds": 21
+  },
+  "BAL-CIN": {
+   "pass_yds": 6,
+   "pass_tds": 4,
+   "rush_yds": 14,
+   "rec_yds": 35,
+   "rec": 33,
+   "tds": 23
+  },
+  "KC-LAC": {
+   "pass_yds": 5,
+   "pass_tds": 4,
+   "rush_yds": 14,
+   "rec_yds": 31,
+   "rec": 25,
+   "tds": 22
+  },
+  "GB-HOU": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 10,
+   "rec_yds": 23,
+   "rec": 22,
+   "tds": 23
+  },
+  "CLE-IND": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 13,
+   "rec_yds": 26,
+   "rec": 26,
+   "tds": 18
+  },
+  "ATL-NO": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 12,
+   "rec_yds": 24,
+   "rec": 24,
+   "tds": 20
+  },
+  "JAX-WAS": {
+   "pass_yds": 7,
+   "pass_tds": 6,
+   "rush_yds": 24,
+   "rec_yds": 31,
+   "rec": 28,
+   "tds": 26
+  },
+  "BUF-MIA": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 12,
+   "rec_yds": 20,
+   "rec": 20,
+   "tds": 25
   },
   "LA-TB": {
    "pass_yds": 4,
@@ -129,45 +138,37 @@
    "rec": 26,
    "tds": 20
   },
-  "GB-HOU": {
+  "ARI-LV": {
    "pass_yds": 4,
    "pass_tds": 4,
-   "rush_yds": 13,
-   "rec_yds": 24,
-   "rec": 23,
-   "tds": 22
+   "rush_yds": 9,
+   "rec_yds": 21,
+   "rec": 21,
+   "tds": 24
   },
-  "BUF-MIA": {
+  "PHI-SF": {
    "pass_yds": 4,
    "pass_tds": 4,
-   "rush_yds": 11,
-   "rec_yds": 25,
-   "rec": 25,
-   "tds": 25
+   "rush_yds": 7,
+   "rec_yds": 8,
+   "rec": 8,
+   "tds": 24
   },
-  "ATL-NO": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 12,
+  "MIN-NYJ": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 10,
    "rec_yds": 24,
    "rec": 24,
-   "tds": 21
+   "tds": 19
   },
-  "CLE-IND": {
+  "DAL-NYG": {
    "pass_yds": 4,
    "pass_tds": 4,
    "rush_yds": 13,
-   "rec_yds": 26,
-   "rec": 26,
-   "tds": 17
-  },
-  "JAX-WAS": {
-   "pass_yds": 7,
-   "pass_tds": 6,
-   "rush_yds": 24,
-   "rec_yds": 31,
-   "rec": 27,
-   "tds": 26
+   "rec_yds": 17,
+   "rec": 17,
+   "tds": 24
   }
  }
 }
