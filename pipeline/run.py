@@ -77,7 +77,7 @@ def main():
             open(f"/tmp/{b}.csv","wb").write(S.get(f"{S.NFLVERSE}/{a}")[0])
         A = actuals(["/tmp/p.csv"], ["/tmp/t.csv"], G); export.current(path, model, "site/data/current.json", G, A, kdst.lines(KD, season, week) if KD is not None else None)
         now_ = None if snaps is None else snaps[snaps.season == season]; export.weeks(glob.glob(f"data/projections/{season}-*.json"), A, now_, G, "site/data/weeks.json")
-        attempt("sleeper_misses", lambda: export.misses(f"data/sleeper_miss/{season}.json", glob.glob(f"data/projections/{season}-*.json"), json.load(open("site/data/weeks.json")), A, S.sleeper_week, now_), log); export.accuracy(glob.glob("data/projections/*.json"), A, "site/data/accuracy.json", now_)
+        export.accuracy(glob.glob("data/projections/*.json"), A, "site/data/accuracy.json", now_)
         subprocess.run(["node","pipeline/backtest_matchups.js"], check=True)
     export.current(path, model, "site/data/current.json", G); attempt("grading", grade, log);
     json.dump(dict(at=now, week=week, props=len(pr), projected=len(pj), sources=log, coverage=cov), open("site/data/status.json","w"), indent=1)

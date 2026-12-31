@@ -22,7 +22,7 @@ def blanks(snaps, A):
 def accuracy(files, A, out, snaps=None):
     idx = {}; zero = blanks(snaps, A)
     for r in A.itertuples(): idx[(r.season, r.week, r.key, r.position)] = r
-    rows = []; cur = {}; SM = {f[-9:-5]: json.load(open(f)) for f in glob.glob("data/sleeper_miss/*.json")}      # Sleeper's misses by season and week
+    rows = []; cur = {}
     for f in sorted(files):
         d = json.load(open(f)); s, w = d["season"], d["week"]
         B = [p for p in d["players"] if "Sportsbooks" in p.get("book","")]; K = [p for p in d["players"] if "Kalshi" in p.get("book","") and "Sportsbooks" not in p["book"]]
@@ -34,20 +34,8 @@ def accuracy(files, A, out, snaps=None):
                 g = {}
                 for k, q in p["q"].items():
                     y = 0. if a is None else float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2), round(spread(q),1)]      # the spread is part of the yardstick for Z
-                rows.append([s, w, p["name"], p["pos"], src, 1, SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src in (2, 3) else None, g]+([round(abs((0. if a is None else float(a.half))-p["alt"]), 1)] if src in (2, 3) and "alt" in p else []))      # last: how far off the stats alone were
+                rows.append([s, w, p["name"], p["pos"], src, 1, round(abs((0. if a is None else float(a.half))-p["alt"]), 1) if src in (2, 3) and "alt" in p else None, g])      # before the grades: how far off the stats alone were
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
-
-def misses(path, files, done, A, fetch, snaps=None):
-    """How far off Sleeper's own projections were, once per finished week, for the comparison on the Accuracy tab: week -> id -> miss in half PPR. The projections themselves aren't kept."""
-    from sources import sleeper_points
-    have = json.load(open(path)) if os.path.exists(path) else {}; idx = {(r.week, r.key, r.position): r.half for r in A[A.season==done["season"]].itertuples()}; idx |= {(w, k, p): 0. for s, w, k in blanks(snaps, A) if s == done["season"] for p in ("QB","RB","WR","TE")}
-    for f in sorted(files):
-        d = json.load(open(f)); w = str(d["week"])
-        if w in have or w not in done["wk"]: continue
-        P = sleeper_points(fetch(d["season"], d["week"])); L = {p["id"]: p for p in d["players"] if p["pos"] in ("QB","RB","WR","TE")}
-        have[w] = {i: round(abs(float(idx[(int(w), key(p["name"]), p["pos"])])-P[i]), 1) for i, p in L.items() if i in P and (int(w), key(p["name"]), p["pos"]) in idx}
-        os.makedirs(os.path.dirname(path), exist_ok=True); json.dump(have, open(path, "w"), separators=(",",":"))
-    return {w: len(v) for w, v in have.items()}
 
 def current(path, model, out, G, A=None, lines=None):
     d = json.load(open(path))

@@ -242,16 +242,6 @@ def test_season_window_and_commits():
         assert state.load(2026,16,sc,"2026-12-28T15:41Z") is True
     finally: os.chdir(here); shutil.rmtree(tmp)
 
-def test_sleeper_feed():
-    import export, pandas as pd; from common import key
-    rows = [dict(player_id=str(i), player=dict(position="RB", injury_status="Out" if i < 30 else None, injury_body_part="Knee"), stats=dict(rec=4, rec_yd=30, rush_yd=50, rush_td=.5, fum_lost=.1)) for i in range(1200)]+[dict(player_id="DET", player=dict(position="DEF", injury_status="Out"), stats=None)]
-    d = tempfile.mkdtemp()
-    P = S.sleeper_points(rows); assert abs(P["7"]-(2+3+5+3-.2)) < 1e-9 and "DET" not in P
-    json.dump(dict(season=2026, week=3, players=[dict(id="7", name="Some Back", pos="RB"), dict(id="n:x", name="No Id", pos="WR")]), open(f"{d}/2026-03.json", "w")); A = pd.DataFrame([dict(season=2026, week=3, key=key("Some Back"), position="RB", half=20.)]); calls = []
-    get = lambda s, w: calls.append(w) or rows; f = f"{d}/m/2026.json"; done = dict(season=2026, wk={"3": {}})
-    assert export.misses(f, [f"{d}/2026-03.json"], dict(season=2026, wk={}), A, get) == {} and not calls                                                          # not over yet
-    assert export.misses(f, [f"{d}/2026-03.json"], done, A, get) == {"3": 1} and export.misses(f, [f"{d}/2026-03.json"], done, A, get) == {"3": 1} and calls == [3] and json.load(open(f))["3"]["7"] == 7.2      # asked for once
-
 def test_quarterbacks_faced():
     import kdst, pandas as pd
     B = pd.DataFrame([dict(season=2026, week=w, season_type="REG", player_id="g1", attempts=30, sacks_suffered=5, passing_interceptions=1) for w in (1, 2)]); S_, before = kdst.passers(B)
