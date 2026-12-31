@@ -22,15 +22,18 @@ jobs:
           print("OUT PropLine/Sleeper", C.Counter((H.code(x["status"]), D["p"][f(x)][3]) for x in I if f(x)).most_common(20)); print("OUT differ", [(x["player_name"], x["status"], D["p"][f(x)][3], x["status_since"][:16]) for x in I if f(x) and H.code(x["status"]) != D["p"][f(x)][3]][:15])
           on = {f(x) for x in I}; print("OUT Sleeper only", C.Counter(v[3] for i, v in D["p"].items() if v[3] and i not in on))
           h = P.call("/injuries/history", k, log)["changes"]; h = [x for x in h if x["position"] in ("QB","RB","WR","TE")] if h and "position" in h[0] else h; print("OUT changes", C.Counter((x["old_status"], x["new_status"]) for x in h if f(x)).most_common(14), h[-1]["changed_at"])
-          N = S.csv(f"{S.NFLVERSE}/snap_counts/snap_counts_2026.csv"); N = N[N.week == 16]; sn = {(key(r.player), team(r.team)): r.offense_snaps+r.st_snaps for r in N.itertuples()}; T = C.Counter(); bad = []; R = C.Counter(); lag = []
+          N = S.csv(f"{S.NFLVERSE}/snap_counts/snap_counts_2026.csv"); N = N[N.week == 16]; sn = {(key(r.player), team(r.team)): r.offense_snaps+r.st_snaps for r in N.itertuples()}; T = C.Counter(); bad = []; late = C.Counter()
+          G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); G = G[(G.season == 2026)&(G.week == 16)]; ko = {}
+          for r in G.itertuples(): z = pd.Timestamp(r.gameday+" "+r.gametime, tz="America/New_York").tz_convert("UTC"); ko[team(r.home_team)] = ko[team(r.away_team)] = z
           for d in ("2026-12-27","2026-12-28"):
               for g in P.call(f"/lineups?date={d}", k, log)["games"]:
                   for t in g["teams"]:
-                      R["team "+t["status"]] += 1
+                      tm = team(t["team_abbr"])
                       for x in t["players"]:
                           if x["position"] not in ("QB","RB","WR","TE","FB"): continue
-                          i = f(x); R["match" if i else "no match"] += 1; pl = sn.get((key(x["player_name"]), team(t["team_abbr"])), 0) > 0; T[x["role"], pl] += 1
-                          if x["role"] == "inactive" and pl: bad.append(x["player_name"])
-          print("OUT lineups", R, T, bad[:10]); st, why = H.status(D, I, h, P.call("/lineups?date=2026-12-27", k, log)["games"], f); print("OUT merged with last Sunday's lineups", C.Counter(why.values()), log)
+                          i = f(x, t["team_abbr"]); T["match" if i else "no match"] += 1; pl = sn.get((key(x["player_name"]), tm), 0) > 0; m = (pd.Timestamp(x["since"])-ko[tm]).total_seconds()/60
+                          if x["role"] == "inactive": late[pl, "before kickoff" if m < 0 else "after kickoff"] += 1; bad += [(x["player_name"], tm, round(m), sn.get((key(x["player_name"]), tm)))] if pl else []
+          print("OUT lineups", T, late, bad)
+          H2 = P.call("/lineups/history?date=2026-12-27", k, log); print("OUT hist", json.dumps(H2)[:700])
           P
           python /tmp/p.py

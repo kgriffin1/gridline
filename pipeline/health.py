@@ -23,6 +23,7 @@ def daily(now, path=DAILY, load=None):
     P = (load or (lambda: json.loads(S.get(PLAYERS)[0])))(); p = {}
     for i, x in P.items():
         pos = {"FB":"RB"}.get(x.get("position"), x.get("position"))
+        if pos not in POS: pos = next((q for q in x.get("fantasy_positions") or [] if q in POS), pos)      # a cornerback who also plays receiver
         if pos in POS and x.get("team"): p[i] = [x.get("full_name") or f"{x.get('first_name', '')} {x.get('last_name', '')}".strip(), pos, team(x["team"]), x.get("injury_status") or "", x.get("injury_body_part") or "", x.get("depth_chart_position") or "", x.get("depth_chart_order") or 0, x.get("practice_participation") or ""]
     ok = len(p) > 600 and sum(bool(v[3]) for v in p.values()) > 20 and len({v[2] for v in p.values() if v[5]}) == 32
     if not ok and have: have["day"] = day; p = have["p"]; at = have["at"]; print("Sleeper's player file looks wrong: keeping yesterday's.")      # and no second call today
@@ -34,7 +35,8 @@ def ids(P, W):
     """ESPN's number, or name and team -> Sleeper's id"""
     E = {str(int(e)): str(int(s)) for e, s in zip(W.espn_id, W.sleeper_id) if pd.notna(e) and pd.notna(s)}; N = {}
     for i, v in P.items(): N.setdefault((key(v[0]), v[2]), i)
-    def find(x): i = E.get(str(x.get("espn_athlete_id") or "")); return i if i in P else N.get((key(x.get("player_name") or ""), team(x.get("team_abbr") or "")))
+    def find(x, tm=None):
+        i = E.get(str(x.get("espn_athlete_id") or x.get("player_id") or "").split(":")[-1]); return i if i in P else N.get((key(x.get("player_name") or ""), team(tm or x.get("team_abbr") or "")))
     return find
 
 def code(s):
@@ -58,7 +60,7 @@ def status(D, inj, hist, lineups, find):
     for g in lineups or []:
         for t in g.get("teams", []):
             for x in t.get("players", []) if t.get("status") == "confirmed" else []:
-                i = find(x)
+                i = find(x, t.get("team_abbr"))
                 if i is None: continue
                 if x.get("role") == "inactive":
                     if st.get(i, [""])[0] not in GONE: st[i] = ["Out", st.get(i, ["", ""])[1] or "Inactive"]; why[i] = "inactive"
