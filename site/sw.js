@@ -1,5 +1,5 @@
 // Network first so odds are fresh. If the network fails, or takes over four seconds, the last good copy is used; the app's own code is saved up front so there always is one.
-const V = 'gridline-78', APP = ['./', 'engine.js', 'kdst.js', 'trade.js', 'worker.js', 'app.js'];
+const V = 'gridline-79', APP = ['./', 'engine.js', 'kdst.js', 'trade.js', 'worker.js', 'app.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => c.addAll(APP.map(u => new Request(u, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

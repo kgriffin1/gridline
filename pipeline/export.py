@@ -19,6 +19,10 @@ def blanks(snaps, A):
     box = {(r.season, r.week, r.key) for r in A.itertuples()}; on = {(r.season, r.week, r.team) for r in A.itertuples()}; fam = {(r.season, r.week, r.team, r.key[-5:]) for r in A.itertuples()}
     return {(r.season, r.week, key(r.player)) for r in snaps[(snaps.game_type=="REG")&(snaps.offense_snaps>0)].itertuples() if (r.season, r.week, key(r.player)) not in box and (r.season, r.week, r.team) in on and (r.season, r.week, r.team, key(r.player)[-5:]) not in fam}
 
+def against(p, y):
+    """The model's forecast without betting lines (alt) beside the app's, half PPR: [how far off the model was, the percentile of its forecast on the app's own curve, the percentile of the app's average on it]"""
+    q = p["q"].get("half") or p["q"]["p4"]; m = p["m"]["half"] if "half" in p["m"] else p["m"]["p4"]; return [round(abs(y-p["alt"]), 1), round(pit(q, p["alt"]), 3), round(pit(q, m), 3)]
+
 def accuracy(files, A, out, snaps=None):
     idx = {}; zero = blanks(snaps, A)
     for r in A.itertuples(): idx[(r.season, r.week, r.key, r.position)] = r
@@ -33,8 +37,8 @@ def accuracy(files, A, out, snaps=None):
                 if a is None and (src not in (1, 2, 3) or (s, w, key(p["name"])) not in zero): continue
                 g = {}
                 for k, q in p["q"].items():
-                    y = 0. if a is None else float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2), round(spread(q),1)]      # the spread is part of the yardstick for Z
-                rows.append([s, w, p["name"], p["pos"], src, 1, round(abs((0. if a is None else float(a.half))-p["alt"]), 1) if src in (2, 3) and "alt" in p else None, g])      # before the grades: how far off the stats alone were
+                    y = 0. if a is None else float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2)]      # the percentile is what Z is made from
+                rows.append([s, w, p["name"], p["pos"], src, 1, against(p, 0. if a is None else float(a.half)) if src in (2, 3) and "alt" in p else None, g])
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
 
 def current(path, model, out, G, A=None, lines=None):
