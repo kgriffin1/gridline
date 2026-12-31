@@ -54,10 +54,13 @@ def main():
         nw = (attempt("propline_injuries", lambda: health.news(pk, log, [x["ko"] for x in sched.values()], now), log) if pk else None) or ([], [], []); st, why = health.status(DF, *nw, health.ids(DF["p"], W), {t: x["ko"] for t, x in sched.items()}); dc = health.depth(DF, st)
         health.save(st, dc, now); log["injuries_changed_since_daily"] = {k: sum(v == k for v in why.values()) for k in sorted(set(why.values()))}; log["moved_up"] = sum(len(v) > 2 for v in dc.values())
     box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
-    pr = from_props(q, R, sched, model, now, form, market, detail, trace); who = {str(int(i)): (n, p) for i, n, p in zip(W.sleeper_id, W.full_name, W.position) if pd.notna(i)}
+    who = {str(int(i)): (n, p) for i, n, p in zip(W.sleeper_id, W.full_name, W.position) if pd.notna(i)}
     names = {i: n for i, (n, _) in who.items()}; two = lambda tag, f: pd.concat([S.csv(f"{S.NFLVERSE}/{tag}/{f}_{y}.csv") for y in (season-1, season)]); snaps = attempt("snap_counts", lambda: two("snap_counts", "snap_counts"), log); inj = attempt("practice_reports", lambda: S.csv(f"{S.NFLVERSE}/injuries/injuries_{season}.csv"), log)
-    def lasso(): people = S.csv(f"{S.NFLVERSE}/players/players.csv"); return projected.forecast(json.load(open("data/skill_model.json")), skill.boxes(box, snaps, people), DF, st, G, W, inj, people, season, week, sched, base, model, now)
-    pj = attempt("projected", lasso, log, []) if DF and box is not None and snaps is not None else []; kd = projected.specialists(DF, st, sched, base, names, FULL) if DF else []      # everyone without lines
+    lined = {r["sid"] for x in q if (r := R.find(x["player"], (x["away"], x["home"])))}
+    def lasso(): people = S.csv(f"{S.NFLVERSE}/players/players.csv"); return projected.averages(json.load(open("data/skill_model.json")), skill.boxes(box, snaps, people), DF, st, G, W, inj, people, season, week, sched, lined)
+    av = attempt("lasso", lasso, log) if DF and box is not None and snaps is not None else None; own = projected.own(av) if av else None      # everyone's averages: whole forecasts for those without lines, single stats for the rest
+    pr = from_props(q, R, sched, model, now, form, market, detail, trace, own)
+    pj = attempt("projected", lambda: projected.forecast(av, DF, W, sched, base, model, now), log, []) if av else []; kd = projected.specialists(DF, st, sched, base, names, FULL) if DF else []      # everyone without lines
     if not q and not pj: sys.exit("No odds and no projections: keeping the last ones.")
     alt = {p["id"]: p["m"].get("half", p["m"].get("p4")) for p in pj}
     for p in pr:

@@ -68,8 +68,7 @@ def test_no_stat_is_left_at_zero():
     sc = {"ATL":dict(opp="TB",home=1,ko="x",final=0),"TB":dict(opp="ATL",home=0,ko="x",final=0)}; F = {("brianrobinson","RB"):dict(rec=1.2,rec_yds=9.,rush_yds=40.,ypc=7.5,tgt=1.5,car=9.,tds=.3)}
     p, = P.from_props(Q, R(), sc, model, "", F); assert {"rush_yds","rec","rec_yds","tds","fum"} == set(p["stats"]) == set(p["med"]) and set(p["est"]) == {"rec","rec_yds"}
     assert .8 < p["stats"]["rec"] < 1.8 and 5 < p["stats"]["rec_yds"]/p["stats"]["rec"] < 9 and p["m"]["ppr"]-p["m"]["std"] > .8 and 0 < p["stats"]["fum"] < .15
-    sc["ATL"].update(imp=27., oimp=17.); fav, = P.from_props(Q, R(), sc, model, "", F); sc["ATL"].update(imp=17., oimp=27.); dog, = P.from_props(Q, R(), sc, model, "", F)      # the Vegas total and spread matter, a little
-    assert .3 < abs(fav["stats"]["rec_yds"]-dog["stats"]["rec_yds"]) < 3; sc["ATL"].update(imp=None, oimp=None)
+    fav, = P.from_props(Q, R(), sc, model, "", F, own={"8154":dict(rec=3.,rec_yds=21.,rush_yds=60.,tds=.4)}); assert 2.6 < fav["stats"]["rec"] < 3.4 and 17 < fav["stats"]["rec_yds"] < 25 and fav["stats"]["rush_yds"] == p["stats"]["rush_yds"] and set(fav["est"]) == set(p["est"])      # the lasso fills the gaps and leaves the lines alone
     more, = P.from_props(Q, R(), sc, model, "", {("brianrobinson","RB"):dict(rec=4.,rec_yds=30.,rush_yds=40.,ypc=7.5,tgt=5.,car=9.,tds=.3)}); assert more["stats"]["rec"] > 2.5*p["stats"]["rec"]
     q = [dict(away="TB",home="ATL",player="x",stat=s,n=n,p=p_,w=9,bid=p_,ask=p_,book="Kalshi") for s, n, p_ in (("pass_yds",200,.7),("pass_yds",250,.45),("pass_tds",1,.8),("pass_tds",2,.45),("rush_yds",20,.5),("tds",1,.2))]
     R.find = lambda self, *a: dict(name="x",pos="QB",team="ATL",sid="1",act=True); b, = P.from_props(q, R(), sc, model, ""); s = b["stats"]
@@ -77,6 +76,7 @@ def test_no_stat_is_left_at_zero():
 
 def test_interception_market():
     D = {"pass_yds":L.fit("pass_yds",[(200,.7,9),(250,.45,9),(300,.2,9)]),"pass_tds":L.fit("pass_tds",[(1,.8,9),(2,.45,9)]),"rush_yds":L.fit("rush_yds",[(20,.5,9)]),"tds":L.fit("tds",[(1,.2,9)])}
+    sh = {}; L.simulate("QB",D,model,shapes=sh); assert abs(sum(sh["pass_tds"]["c"])-100) < 1 and len(sh["pass_yds"]["q"]) == 101 and sh["pass_yds"]["q"] == sorted(sh["pass_yds"]["q"]) and 0 <= sh["pass_yds"]["z"] < 20      # the curves behind the charts
     x, y = L.simulate("QB",D,model); mv = y["move"]; full = lambda s: np.interp(np.arange(101), L.KNOTS, mv[s])[1:-1].mean(); assert abs(full("ints")-y["ints"][0]) < .06 and abs(full("fum")-y["fum"][0]) < .06
     a, m = L.simulate("QB",D,model); E = dict(D, ints=L.fit("ints",[(1,.66,9),(2,.32,9),(3,.11,9)])); b, k = L.simulate("QB",E,model)
     assert abs(k["ints"][0]-1.13) < .06 and k["ints"][1] == 1 and abs((a["p4"].mean()-b["p4"].mean())-(k["ints"][0]-m["ints"][0])) < .03
@@ -139,7 +139,8 @@ def test_projected_from_the_model():
     S_ = pd.DataFrame([dict(season=2026, week=r.week, game_type="REG", offense_snaps=40, position=r.position, pfr_player_id=r.player_id, player=r.player_id, team=r.team, opponent=r.opponent_team, offense_pct=min(.95, (r.attempts+r.carries*3+r.targets*8)/60)) for r in P.itertuples()]); people = pd.DataFrame(dict(pfr_id=P.player_id.unique(), gsis_id=P.player_id.unique(), draft_pick=50))
     M = json.load(open("data/skill_model.json")); B = K.boxes(P, S_, people); names = list(P.player_id.unique()); W = pd.DataFrame(dict(sleeper_id=range(len(names)), gsis_id=names, full_name=names)); order = {"q":1,"q2":2,"r1":1,"r2":2,"w1":1,"w2":2,"w3":3,"w4":4,"t":1}; spot = {"w1":"LWR","w2":"RWR","w3":"SWR","w4":"LWR"}
     D = dict(day="", at="2026-10-01T12:00Z", p={str(k): [n, {"q":"QB","r":"RB","w":"WR","t":"TE"}[n[2]], n[:2], "", "", spot.get(n[2:], n[2].upper()), order[n[2:]], ""] for k, n in enumerate(names)}); sc = {"KC":dict(opp="LV",home=1,ko="2026-10-20T17:00Z"),"LV":dict(opp="KC",home=0,ko="2026-10-20T17:00Z")}; model = json.load(open("data/model.json"))
-    run = lambda st: {p["name"]: p for p in J.forecast(M, B, D, st, G, W, None, people, 2026, 7, sc, base, model, "now")}; a = run({}); one = str(names.index("KCr1")); b = run({one: ["Out", ""]}); q = run({str(names.index("KCq")): ["IR", ""]})
+    run = lambda st: {p["name"]: p for p in J.forecast(J.averages(M, B, D, st, G, W, None, people, 2026, 7, sc), D, W, sc, base, model, "now")}; a = run({}); one = str(names.index("KCr1")); b = run({one: ["Out", ""]}); q = run({str(names.index("KCq")): ["IR", ""]})
+    O = J.own(J.averages(M, B, D, {}, G, W, None, people, 2026, 7, sc)); assert set(O[one]) == {"rush_yds","rec","rec_yds","tds"} and O[one]["rush_yds"] > 35 and set(O[str(names.index("KCt"))]) == {"rec","rec_yds","tds"}      # single stats for players with lines
     assert "KCq2" not in a and a["KCq"]["m"]["p4"] > 10 and all(p["src"] == "proj" and p["book"] == "Model" for p in a.values()); assert "KCr1" not in b and b["KCr2"]["m"]["half"] > a["KCr2"]["m"]["half"]+2 and abs(b["LVr2"]["m"]["half"]-a["LVr2"]["m"]["half"]) < 1; assert "KCq2" in q and "KCq" not in q
     assert a["KCw1"]["m"]["half"] > a["KCw2"]["m"]["half"] > a["KCw3"]["m"]["half"]; X = J.simulate("WR", J.dists("WR", dict(rec=4, rec_yd=50, rec_td=.3, fum_lost=.02), model), model, n=20000)[0]["half"]; assert abs(X.mean()-(2+5+1.8)) < .35
     C = K.strings(pd.DataFrame(dict(tm="KC", pos=["WR"]*5+["RB"]*2, spot=[1,2,8,1,2,1,1], dc=[1,2,3,4,5,1,2]))); assert list(C.sort_values(["pos","dc"], kind="stable").dc) == [1,2,1,1,1,2,2]      # three starters among receivers

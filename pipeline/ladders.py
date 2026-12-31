@@ -125,9 +125,10 @@ def inside(x, L, yards, tie):
         else: new.append(t[i-1]+u*(t[i]-t[i-1])*.999 if yards else np.full(m, t[i-1]))
     y = np.empty(N); y[o] = np.concatenate(new); return y
 
-def simulate(pos, dists, model, n=20000, seed=7, market=None, lines=None):
+def simulate(pos, dists, model, n=20000, seed=7, market=None, lines=None, shapes=None):
     """Correlated stat lines -> {format: sorted points}; also returns {stat: [average, median]}, and under "chance" each quoted line's share of the simulations.
-    market: {stat: [(line, bid, ask)]}, every Kalshi quote there is, wide ones too. No line ends up outside its market. lines: {stat: [line]}, more lines to report the chance of."""
+    market: {stat: [(line, bid, ask)]}, every Kalshi quote there is, wide ones too. No line ends up outside its market. lines: {stat: [line]}, more lines to report the chance of.
+    shapes: a dict to fill with every stat's own curve, for the charts."""
     M = {s: uncross(L) for s, L in (market or {}).items()}; r2 = np.random.default_rng(seed+1); lim = lambda s, x, tie=None: inside(x, M.get(s), s in YARDS, r2.random(n) if tie is None else tie)
     rng = np.random.default_rng(seed); w = model["within"][pos]; k = len(w["stats"])
     z = rng.standard_normal((n//2, k)); z = np.r_[z, -z]@np.linalg.cholesky(np.array(w["R"])).T; u = norm.cdf(z)
@@ -149,8 +150,14 @@ def simulate(pos, dists, model, n=20000, seed=7, market=None, lines=None):
         out = {"std": base, "half": base+.5*g("rec"), "ppr": base+g("rec")}
     means = {s: [float(np.mean(v)), float(np.median(v))] for s, v in X.items() if s in dists or s in ("ints", "fum")}
     means["chance"] = {s: {l[0]: float((X[s] >= l[0]-(.5 if s in YARDS else 0)).mean()) for l in [*L, *((n,) for n in (lines or {}).get(s, []))]} for s, L in {**{s: [] for s in lines or {}}, **M}.items() if s in X}
+    if shapes is not None: shapes.update({s: shape(s, x) for s, x in X.items()})
     means["move"], means["bonus"] = parts(out["p4" if pos == "QB" else "half"], X)
     return out, means
+
+def shape(stat, x):
+    """A stat's curve for its chart. Yards: the chance of none, in percent, and tenths of a yard at LEVELS. Counts: the chance of exactly 0, 1, 2 and so on, in percent, leaving out a tail under 0.3%."""
+    if stat in YARDS: return dict(z=round(100*float((x < .5).mean()), 1), q=[int(round(10*v)) for v in np.quantile(x, LEVELS)])
+    c = 100*np.bincount(np.maximum(x, 0).astype(int))/len(x); k = int(np.nonzero(100-np.cumsum(c) < .3)[0][0])+1; return dict(c=[round(float(v), 1) for v in c[:k]])
 
 KNOTS = [0,2,5,10,20,30,40,50,60,70,80,90,95,98,100]      # places in LEVELS where the parts below are saved
 GAMES = {"p300":("pass_yds",300,400),"p400":("pass_yds",400,1e9),"r100":("rush_yds",100,200),"r200":("rush_yds",200,1e9),"c100":("rec_yds",100,200),"c200":("rec_yds",200,1e9)}

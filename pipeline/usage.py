@@ -1,11 +1,11 @@
-"""Recent box-score usage: fills in the stats that have no betting market (a back's catches, a receiver's carries, fumbles).
+"""Recent box-score usage: fumble rates, yards per catch, and a player's recent averages for a stat that has no betting market when the lasso (skill.py) doesn't cover it.
 form(P, season, week) only looks at games before that week, so rebuilt weeks stay honest."""
 import numpy as np, pandas as pd
 from common import key
 
 HALF, GAMES = 5.0, 16                                     # a game five games ago counts half as much as the last one
 COLS = dict(rec="receptions", rec_yds="receiving_yards", rush_yds="rushing_yards")
-MORE = dict(tgt="targets", car="carries", tds="tds_", pass_tds="passing_tds")      # also used by the regressions
+MORE = dict(tgt="targets", car="carries", tds="tds_", pass_tds="passing_tds")
 
 def fumble_rate(pos, n, fum, u):
     """Lost fumbles per touch (per start for quarterbacks): career fumbles, pulled toward the league rate by sample size.
@@ -29,13 +29,6 @@ def form(P, season, week, model):
         out[(key(g.player_display_name.iloc[-1]), pos)] = f
     return out
 
-def fill(pos, stat, f, s, model):
-    """A stat with no market: a linear regression on his recent usage, his team's Vegas implied points and the spread (fit_fill.py)."""
-    r = model["fill"].get(pos, {}).get(stat)
-    if not r: return f.get(stat, 0.)
-    imp, opp = (s or {}).get("imp"), (s or {}).get("oimp"); imp, sp = (22.5, 0.) if imp is None or opp is None else (imp, imp-opp)
-    return max(float(np.dot(r["b"], [1, *(f[x] for x in r["x"]), imp, sp])), .02)
-
-def catches(m, f, rush, u):
-    """A back's expected catches move with his role today: compares today's rushing line with his recent rushing."""
-    c, g, _ = u["catch"]; return m*((rush+c)/(f["rush_yds"]+c))**g
+def fill(stat, f, own):
+    """A stat with no market: what the lasso expects of him this week (own, from projected.averages). His recent average if it says nothing, as for a tight end's carries."""
+    v = (own or {}).get(stat); return max(float(f.get(stat, 0.) if v is None else v), .02)

@@ -57,10 +57,18 @@ def inputs(D, st, W, I, season, week, off=()):
     h = pd.DataFrame([dict(t=t, id=x.id, st="Out" if (s := st.get(x.i, [""])[0]) in health.GONE else "Questionable" if s else "", pr=pr.get(x.id) or say.get(P[x.i][7], "")) for x in A.itertuples()])
     return A, d, h
 
-def forecast(M, B, D, st, G, W, I, people, season, week, sched, base, model, now):
-    """Everyone who could play this week -> players in the app's format"""
+def averages(M, B, D, st, G, W, I, people, season, week, sched, also=()):
+    """The lasso's averages for everyone who could play this week, as skill.rows() with a Sleeper id (sid). also: Sleeper ids of players with betting lines, who are expected to play whatever the chart says"""
     A, d, h = inputs(D, st, W, I, season, week); t = season*100+week; live = B[(B.t < t)&(B.t >= t-4)&(B.season == season)]; on = set(d.id)|set(live.id)      # on the chart, or on the field in the last few weeks
-    w = A[A.id.isin(on)&~A.i.map(lambda i: st.get(i, [""])[0] in health.GONE)&A.tm.isin(sched)]; X = skill.look(B, d, h, G, people, t, w[["id","tm","pos"]], M["prior"]); sid = dict(zip(A.id, A.i)); R = [dict(x, sid=sid[x["gsis"]]) for x in skill.rows(skill.predict(M, X))]
+    w = A[(A.id.isin(on)|A.i.isin(set(also)))&~A.i.map(lambda i: st.get(i, [""])[0] in health.GONE)&A.tm.isin(sched)]; X = skill.look(B, d, h, G, people, t, w[["id","tm","pos"]], M["prior"]); sid = dict(zip(A.id, A.i)); return [dict(x, sid=sid[x["gsis"]]) for x in skill.rows(skill.predict(M, X))]
+
+def own(R):
+    """averages() -> {Sleeper id: {stat: average}} under the names the betting lines use, to fill in what nobody quotes for a player who does have lines"""
+    g = lambda s, *k: sum(s.get(i) or 0 for i in k) if any(i in s for i in k) else None; N = dict(pass_yds=("pass_yd",), pass_tds=("pass_td",), rush_yds=("rush_yd",), rec=("rec",), rec_yds=("rec_yd",), tds=("rush_td","rec_td"))
+    return {x["sid"]: {k: v for k, i in N.items() if (v := g(x["stats"], *i)) is not None} for x in R}
+
+def forecast(R, D, W, sched, base, model, now):
+    """averages() -> players in the app's format"""
     return fill(R, sched, base, {str(int(s)): n for s, n in zip(W.sleeper_id, W.full_name) if pd.notna(s)}|{i: v[0] for i, v in D["p"].items() if i not in set(W.sleeper_id.dropna().astype(int).astype(str))}, model, now)
 
 def specialists(D, st, sched, base, names, clubs):

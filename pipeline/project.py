@@ -1,9 +1,9 @@
-"""Betting lines, and Sleeper's projections where there are none -> one projection file per week. A player's row freezes at his kickoff, so the accuracy page only ever grades true pre-game forecasts."""
+"""Betting lines, and our own model where there are none (projected.py) -> one projection file per week. A player's row freezes at his kickoff, so the accuracy page only ever grades true pre-game forecasts."""
 import json, os, sys, datetime as dt
 import numpy as np, pandas as pd
 from common import key, team
 from ladders import fit, blend, simulate, quantiles, YARDS, LEVELS, Negbin, Carries, PerCatch
-from usage import catches, fill
+from usage import fill
 import breakdown
 
 SKILL = ("QB","RB","WR","TE")
@@ -38,10 +38,10 @@ def base(sched, r, name, pos, tm):
 
 YPC = {"RB":7.4,"WR":12.6,"TE":10.6}
 
-def impute(pos, D, model, f=None, s=None):
-    """A stat with no market is worked out from his other lines where they settle it (catches from receiving yards), and otherwise from a
-    regression on recent usage and Vegas totals. Returns the list of stats filled in."""
-    us = model["usage"]; f = f or us["prior"][pos]; E = []; reg = lambda k: fill(pos, k, f, s, model)
+def impute(pos, D, model, f=None, own=None):
+    """A stat with no market is worked out from his other lines where they settle it (catches from receiving yards), and otherwise
+    from own, the lasso's averages for him this week. Returns the list of stats filled in."""
+    us = model["usage"]; f = f or us["prior"][pos]; E = []; reg = lambda k: fill(k, f, own)
     u = (np.arange(2000)+.5)/2000; mean = {k: float(v.ppf(u).mean()) for k, v in D.items()}
     pois = lambda m: fit("rec", [(1, 1-np.exp(-max(m, .02)), 1)]); yards = lambda st, m: fit(st, [(max(2, round(m*.85)), .5, 1)])
     def put(k, m, d): E.append(k); D[k], mean[k] = d, m
@@ -50,16 +50,17 @@ def impute(pos, D, model, f=None, s=None):
         if "pass_tds" not in D: m = reg("pass_tds"); put("pass_tds", m, pois(m))
     else:
         if "rec" not in D and "rec_yds" not in D:                                    # backs without a receiving line
-            r = reg("rec"); y = min(max(reg("rec_yds")/max(r, .05), 3), 20); r = catches(r, f, mean["rush_yds"], us) if "rush_yds" not in E else r
+            r = reg("rec"); y = min(max(reg("rec_yds")/max(r, .05), 3), 20)
             put("rec", r, Negbin(r, us["catch_r"])); put("rec_yds", r*y, PerCatch(y, us["catch_shape"]))
         if "rec_yds" not in D: put("rec_yds", mean["rec"]*f["ypc"], PerCatch(f["ypc"], us["catch_shape"]))      # catches have a line, yards don't: his usual yards per catch
         if "rec" not in D: m = mean["rec_yds"]/YPC[pos]; put("rec", m, pois(m))
     if "tds" not in D: m = reg("tds"); put("tds", m, pois(m))
     return E
 
-def from_props(quotes, roster, sched, model, now, form=None, market=None, books_=None, trace=None):
+def from_props(quotes, roster, sched, model, now, form=None, market=None, books_=None, trace=None, own=None):
     """market: every exchange quote, {(home team, player key): {stat: [(line, bid, ask)]}} from propline.exchange; without it, the ones among quotes. They set the limits no line may leave.
-    books_: what each sportsbook said (propline.quotes detail); trace: a dict to fill with where every stat came from, by player id (breakdown.py)."""
+    books_: what each sportsbook said (propline.quotes detail); trace: a dict to fill with where every stat came from, by player id (breakdown.py).
+    own: {player id: {stat: average}}, what the lasso expects (projected.averages), for stats nobody quotes."""
     P = {}
     for q in quotes:
         r = roster.find(q["player"], (q["away"], q["home"]))
@@ -81,17 +82,17 @@ def from_props(quotes, roster, sched, model, now, form=None, market=None, books_
                 o = [x for x in by[n] if "books" not in x]
                 if o: props.append([st, n, 0.])
             if any("books" in x for x in L): books[st] = max(x.get("books", 0) for x in L)
-        b = base(sched, r, nm, pos, tm); est = impute(pos, D, model, (form or {}).get((key(nm), pos)), sched[tm])
+        b = base(sched, r, nm, pos, tm); est = impute(pos, D, model, (form or {}).get((key(nm), pos)), (own or {}).get(b["id"]))
         fr = (form or {}).get((key(nm), pos), {})
         if "fum" not in D and "fum" in fr: D.update({"fum": fit("fum", [(1, 1-np.exp(-fr["fum"]), 1)])} if pos == "QB" else {"fum_rate": fr["fum"]})
         hk = (tm if sched[tm]["home"] else sched[tm]["opp"], key(nm)); L_ = (market or {}).get(hk) or {st: [(x["n"], x["bid"], x["ask"]) for x in L if x.get("bid") is not None] for st, L in v["q"].items()}
-        X, means = simulate(pos, D, model, market=L_, lines={st: [n for n, _, _ in B] for st, (_, B) in KB.items()}); mv, bn, ch = means.pop("move"), means.pop("bonus"), means.pop("chance")
+        shp = {}; X, means = simulate(pos, D, model, market=L_, lines={st: [n for n, _, _ in B] for st, (_, B) in KB.items()}, shapes=shp); mv, bn, ch = means.pop("move"), means.pop("bonus"), means.pop("chance")
         for r_ in props: r_[2] = round(100*ch.get(r_[0], {}).get(r_[1], 0), 1)
         b.update(src="props", book="+".join(sorted({x["book"] for L in v["q"].values() for x in L}))[:60], asof=now, props=props, est=est, books=books, mv=mv, bn=bn, car=round(fr.get("fum_n", 0)), stats={k: round(m[0],2) for k,m in means.items()}, med={k: round(m[1],1) for k,m in means.items()},
                  low=int(any(len(set(x["n"] for x in L))==1 for s,L in v["q"].items() if s in YARDS)), q={k: ints(quantiles(x)) for k,x in X.items()}, m={k: round(float(x.mean()),2) for k,x in X.items()})
         if trace is not None:
             bk = (books_ or {}).get(hk) or {}
-            trace[b["id"]] = {st: breakdown.stat(st, *KB.get(st, ([], [])), L_.get(st, []), bk.get(st, {}), ch.get(st, {}), b["stats"][st], st not in KB) for st in b["stats"] if st in KB or L_.get(st) or bk.get(st)}
+            trace[b["id"]] = {st: breakdown.stat(st, *KB.get(st, ([], [])), L_.get(st, []), bk.get(st, {}), ch.get(st, {}), b["stats"][st], st not in KB, shp.get(st)) for st in b["stats"] if st in KB or L_.get(st) or bk.get(st)}
         out.append(b)
     return out
 

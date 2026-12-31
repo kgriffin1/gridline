@@ -21,7 +21,7 @@ In-game forecasts go to `live.json` on the `live` branch, which is overwritten e
 
 | Step | Writes |
 |---|---|
-| Reads every line from PropLine and Sleeper's projections, fits distributions and freezes each player at his kickoff | `data/projections/<season>-<week>.json` |
+| Reads every line from PropLine, forecasts the players without any, fits distributions and freezes each player at his kickoff | `data/projections/<season>-<week>.json` |
 | Grades finished games against nflverse box scores | `site/data/accuracy.json`, `site/data/winprob.json` |
 | Rebuilds expected fantasy points when nflverse posts new plays | `site/data/research.json` |
 | Reads Sleeper's injury list, at most once a day | `site/data/sleeper.json` |
@@ -31,10 +31,10 @@ In-game forecasts go to `live.json` on the `live` branch, which is overwritten e
 
 - `pipeline/propline.py`: reads betting lines; `pipeline/sources.py`: other downloads
 - `pipeline/ladders.py`: prop ladders to stat distributions to fantasy points
-- `pipeline/projected.py`: players without lines, from Sleeper's projection
+- `pipeline/projected.py`: players without lines, from our own model (`skill.py`)
 - `pipeline/project.py`: weekly projection file, freezing, scratches
 - `pipeline/run.py`: the full update; `pipeline/live.py`: in-game forecasts and the clock
-- `pipeline/usage.py`: recent usage and the regressions for stats with no market; `pipeline/fit_fill.py` fits them
+- `pipeline/usage.py`: recent usage, fumble rates, and which average stands in for a stat with no market
 - `pipeline/xfp.py`: expected fantasy points from play-by-play; `pipeline/fit_xfp.py` fits its models
 - `pipeline/ros.py`: rest-of-season forecast; `pipeline/fit_ros.py` fits it and runs the walk-forward test (`site/data/forecast_test.json`)
 - `site/trade.js`: trade analyzer and finder in expected wins; constants and replay in `research/trades.md`
