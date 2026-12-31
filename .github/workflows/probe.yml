@@ -1,0 +1,36 @@
+name: Temporary probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with: { path: state, key: "state2-none", restore-keys: "state2-" }
+      - env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
+        run: |
+          cat > /tmp/p.py <<'P'
+          import os, sys, json, collections as C; sys.path.insert(0, "pipeline")
+          import propline as P, sources as S, health as H, pandas as pd
+          from common import key, team
+          k = os.environ["PROPLINE_KEY"].strip(); log = {}; D = json.load(open(H.DAILY)); W = S.csv(f"{S.NFLVERSE}/rosters/roster_2026.csv"); f = H.ids(D["p"], W); print("OUT day", D["day"], D["at"], len(D["p"]))
+          I = [x for x in P.call("/injuries", k, log)["players"] if x["position"] in ("QB","RB","FB","WR","TE","K","PK")]; print("OUT listed", len(I), "matched", sum(f(x) is not None for x in I), "missed", [(x["player_name"], x["team_abbr"], x["status"]) for x in I if f(x) is None][:15])
+          print("OUT PropLine/Sleeper", C.Counter((H.code(x["status"]), D["p"][f(x)][3]) for x in I if f(x)).most_common(20)); print("OUT differ", [(x["player_name"], x["status"], D["p"][f(x)][3], x["status_since"][:16]) for x in I if f(x) and H.code(x["status"]) != D["p"][f(x)][3]][:15])
+          on = {f(x) for x in I}; print("OUT Sleeper only", C.Counter(v[3] for i, v in D["p"].items() if v[3] and i not in on))
+          h = P.call("/injuries/history", k, log)["changes"]; h = [x for x in h if x["position"] in ("QB","RB","WR","TE")] if h and "position" in h[0] else h; print("OUT changes", C.Counter((x["old_status"], x["new_status"]) for x in h if f(x)).most_common(14), h[-1]["changed_at"])
+          N = S.csv(f"{S.NFLVERSE}/snap_counts/snap_counts_2026.csv"); N = N[N.week == 16]; sn = {(key(r.player), team(r.team)): r.offense_snaps+r.st_snaps for r in N.itertuples()}; T = C.Counter(); bad = []; R = C.Counter(); lag = []
+          for d in ("2026-12-27","2026-12-28"):
+              for g in P.call(f"/lineups?date={d}", k, log)["games"]:
+                  for t in g["teams"]:
+                      R["team "+t["status"]] += 1
+                      for x in t["players"]:
+                          if x["position"] not in ("QB","RB","WR","TE","FB"): continue
+                          i = f(x); R["match" if i else "no match"] += 1; pl = sn.get((key(x["player_name"]), team(t["team_abbr"])), 0) > 0; T[x["role"], pl] += 1
+                          if x["role"] == "inactive" and pl: bad.append(x["player_name"])
+          print("OUT lineups", R, T, bad[:10]); st, why = H.status(D, I, h, P.call("/lineups?date=2026-12-27", k, log)["games"], f); print("OUT merged with last Sunday's lineups", C.Counter(why.values()), log)
+          P
+          python /tmp/p.py
