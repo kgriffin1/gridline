@@ -34,7 +34,7 @@ def accuracy(files, A, out, snaps=None):
                 g = {}
                 for k, q in p["q"].items():
                     y = 0. if a is None else float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2), round(spread(q),1)]      # the spread is part of the yardstick for Z
-                rows.append([s, w, p["name"], p["pos"], src, 1, SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src in (2, 3) else None, g])
+                rows.append([s, w, p["name"], p["pos"], src, 1, SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src in (2, 3) else None, g]+([round(abs((0. if a is None else float(a.half))-p["alt"]), 1)] if src in (2, 3) and "alt" in p else []))      # last: how far off the stats alone were
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
 
 def misses(path, files, done, A, fetch, snaps=None):

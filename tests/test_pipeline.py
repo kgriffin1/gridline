@@ -128,13 +128,21 @@ def test_exchange_through_propline():
     assert Q.exchange(ev(book("Al One","player_receptions",[(3,.4,.42)], seen="2026-12-27T19:55:00Z")), NM) == {}                       # pulled five minutes ago
     assert Q.started(ev()[0], "2026-12-27T21:00Z") and not Q.started(ev()[0], "2026-12-27T20:59Z") and Q.started(dict(live=True), "")
 
-def test_projected_from_sleeper():
-    import projected as J; from common import team
-    sc = {"ATL":dict(opp="TB",home=1,ko="2026-12-27T18:00Z",final=0),"TB":dict(opp="ATL",home=0,ko="2026-12-27T18:00Z",final=0)}; x = lambda i, p, t, **st: dict(player_id=i, team=t, player=dict(first_name="A", last_name=f"B{i}", position=p), stats=st)
-    R = [x("1","QB","ATL",pass_yd=230,pass_td=1.4,pass_int=.7,rush_yd=20,rush_td=.2,fum_lost=.2), x("2","RB","ATL",rush_yd=30,rush_td=.2,rec=1.5,rec_yd=11,rec_td=.05), x("3","WR","TB",rec=2.5,rec_yd=30,rec_td=.2), x("4","TE","TB",rec=1.5,rec_yd=15,rec_td=.1), x("5","WR","TB",rec=.2,rec_yd=2), x("6","WR","KC",rec=5,rec_yd=60), x("7","K","TB",fga=2), x("8","K","TB",fga=.1), x("TB","DEF","TB",pts_std=6)]
-    P_, K_ = J.forecast(R, sc, team, P.base, {"2":("Real Name","RB")}, model, "now"); d = {p["id"]: p for p in P_}; assert set(d) == {"1","2","3","4"} and [(k["id"], k["pos"]) for k in K_] == [("7","K"),("TB","DST")] and d["2"]["name"] == "Real Name"      # too few points, not playing, or the second kicker
-    for r_ in R[:4]: m = d[r_["player_id"]]["m"]; assert abs(m.get("half", m.get("p4"))-J.points(r_["stats"])) < .35, (r_, m)                    # Sleeper's own average
-    assert d["1"]["src"] == "proj" and abs(d["1"]["stats"]["pass_yds"]-230) < 4 and d["2"]["q"]["half"][0] <= 0 < d["2"]["q"]["half"][90] and d["1"]["m"]["p6"]-d["1"]["m"]["p4"] > 2.5 and set(d["3"]["mv"]) >= {"rec_yds","tds"}
+def test_projected_from_the_model():
+    """The averages survive the simulation, only likely starters are listed at quarterback, and a man who is out hands his work to the next one"""
+    import projected as J, skill as K, pandas as pd
+    from project import base
+    rng = np.random.default_rng(5); G = pd.DataFrame([dict(season=2026, week=w, game_type="REG", home_team="KC", away_team="LV", spread_line=3., total_line=45., roof="outdoors", wind=5., gameday="2026-10-01", gametime="13:00", home_score=None) for w in range(1, 8)])
+    P = pd.DataFrame([dict(season=2026, week=w, season_type="REG", position=p, player_id=i, player_display_name=i, team=t, opponent_team="LV" if t == "KC" else "KC", attempts=a, passing_yards=a*7, passing_tds=a/20, carries=c, rushing_yards=c*4.3, rushing_tds=c/30, targets=g, receptions=g*.7, receiving_yards=g*7.5, receiving_air_yards=g*8, receiving_tds=g/20)
+        for w in range(1, 7) for t in ("KC","LV") for i, p, a, c, g in ((t+"q","QB",34,3,0),(t+"q2","QB",0,0,0),(t+"r1","RB",0,16,4),(t+"r2","RB",0,5,2),(t+"w1","WR",0,0,9),(t+"w2","WR",0,0,6),(t+"w3","WR",0,0,4),(t+"w4","WR",0,0,1),(t+"t","TE",0,0,5))])
+    for c in ("passing_interceptions","passing_epa","sacks_suffered","special_teams_tds","rushing_fumbles_lost","receiving_fumbles_lost","sack_fumbles_lost","passing_2pt_conversions","rushing_2pt_conversions","receiving_2pt_conversions"): P[c] = 0.
+    S_ = pd.DataFrame([dict(season=2026, week=r.week, game_type="REG", offense_snaps=40, position=r.position, pfr_player_id=r.player_id, player=r.player_id, team=r.team, opponent=r.opponent_team, offense_pct=min(.95, (r.attempts+r.carries*3+r.targets*8)/60)) for r in P.itertuples()]); people = pd.DataFrame(dict(pfr_id=P.player_id.unique(), gsis_id=P.player_id.unique(), draft_pick=50))
+    M = json.load(open("data/skill_model.json")); B = K.boxes(P, S_, people); names = list(P.player_id.unique()); W = pd.DataFrame(dict(sleeper_id=range(len(names)), gsis_id=names, full_name=names)); order = {"q":1,"q2":2,"r1":1,"r2":2,"w1":1,"w2":2,"w3":3,"w4":4,"t":1}; spot = {"w1":"LWR","w2":"RWR","w3":"SWR","w4":"LWR"}
+    D = dict(day="", at="2026-10-01T12:00Z", p={str(k): [n, {"q":"QB","r":"RB","w":"WR","t":"TE"}[n[2]], n[:2], "", "", spot.get(n[2:], n[2].upper()), order[n[2:]], ""] for k, n in enumerate(names)}); sc = {"KC":dict(opp="LV",home=1,ko="2026-10-20T17:00Z"),"LV":dict(opp="KC",home=0,ko="2026-10-20T17:00Z")}; model = json.load(open("data/model.json"))
+    run = lambda st: {p["name"]: p for p in J.forecast(M, B, D, st, G, W, None, people, 2026, 7, sc, base, model, "now")}; a = run({}); one = str(names.index("KCr1")); b = run({one: ["Out", ""]}); q = run({str(names.index("KCq")): ["IR", ""]})
+    assert "KCq2" not in a and a["KCq"]["m"]["p4"] > 10 and all(p["src"] == "proj" and p["book"] == "Model" for p in a.values()); assert "KCr1" not in b and b["KCr2"]["m"]["half"] > a["KCr2"]["m"]["half"]+2 and abs(b["LVr2"]["m"]["half"]-a["LVr2"]["m"]["half"]) < 1; assert "KCq2" in q and "KCq" not in q
+    assert a["KCw1"]["m"]["half"] > a["KCw2"]["m"]["half"] > a["KCw3"]["m"]["half"]; X = J.simulate("WR", J.dists("WR", dict(rec=4, rec_yd=50, rec_td=.3, fum_lost=.02), model), model, n=20000)[0]["half"]; assert abs(X.mean()-(2+5+1.8)) < .35
+    C = K.strings(pd.DataFrame(dict(tm="KC", pos=["WR"]*5+["RB"]*2, spot=[1,2,8,1,2,1,1], dc=[1,2,3,4,5,1,2]))); assert list(C.sort_values(["pos","dc"], kind="stable").dc) == [1,2,1,1,1,2,2]      # three starters among receivers
 
 def test_propline():
     import propline as Q, urllib.error
@@ -237,7 +245,7 @@ def test_season_window_and_commits():
 def test_sleeper_feed():
     import export, pandas as pd; from common import key
     rows = [dict(player_id=str(i), player=dict(position="RB", injury_status="Out" if i < 30 else None, injury_body_part="Knee"), stats=dict(rec=4, rec_yd=30, rush_yd=50, rush_td=.5, fum_lost=.1)) for i in range(1200)]+[dict(player_id="DET", player=dict(position="DEF", injury_status="Out"), stats=None)]
-    d = tempfile.mkdtemp(); S.sleeper_status(f"{d}/s.json", 2026, 17, rows); j = json.load(open(f"{d}/s.json")); assert len(j["st"]) == 30 and j["st"]["3"] == ["Out", "Knee"] and j["at"].endswith("Z")
+    d = tempfile.mkdtemp()
     P = S.sleeper_points(rows); assert abs(P["7"]-(2+3+5+3-.2)) < 1e-9 and "DET" not in P
     json.dump(dict(season=2026, week=3, players=[dict(id="7", name="Some Back", pos="RB"), dict(id="n:x", name="No Id", pos="WR")]), open(f"{d}/2026-03.json", "w")); A = pd.DataFrame([dict(season=2026, week=3, key=key("Some Back"), position="RB", half=20.)]); calls = []
     get = lambda s, w: calls.append(w) or rows; f = f"{d}/m/2026.json"; done = dict(season=2026, wk={"3": {}})
@@ -253,12 +261,26 @@ def test_quarterbacks_faced():
     M = kdst.load(); x = dict(imp=22, oimp=22, home=0, dome=0, wind=5, **{a+c: M.m["DST"]["avg"][c] for a in ("d_","o_") for c in kdst.FORM["DST"]}); sacks = lambda q: M.predict("DST", {**x, **q})[0]
     assert sacks(dict(qsk=.11)) > sacks(dict(qsk=.04))+.3
 
-def test_depth_charts():
-    chi = {"QB":["1","2"],"RB":["6790","6918"],"TE":["9"],"WR2":["11620","13079"],"WR1":["12519"],"WR3":["3634","13411"],"LB":["5"]}      # the Bears on 30 December 2026
-    s = S.spots(chi); assert [s[i] for i in ("12519","11620","3634","13079","13411")] == [["WR",n] for n in (1,2,3,4,5)] and s["6918"] == ["RB",2] and "5" not in s
-    d = tempfile.mkdtemp(); f = f"{d}/d.json"; S.depth_charts(f, lambda t: chi); old = open(f).read(); assert json.loads(old)["dc"]["12519"] == ["WR",1]
-    try: S.depth_charts(f, lambda t: {} if t == "KC" else chi); raise SystemExit("should have failed")
-    except AssertionError: assert open(f).read() == old                                                                                       # one bad answer: the last charts stay
+def test_health():
+    """Sleeper once a day, PropLine in between, and who moves up"""
+    import health as H, pandas as pd
+    T = "ARI ATL BAL BUF CAR CHI CIN CLE DAL DEN DET GB HOU IND JAX KC LAC LAR LV MIA MIN NE NO NYG NYJ PHI PIT SEA SF TB TEN WAS".split(); raw, calls = {}, []
+    for t in T:
+        for p, sp in [("QB","QB")]*3+[("RB","RB")]*4+[("WR",x) for x in ("LWR","RWR","SWR","LWR","RWR","SWR")]+[("TE","TE")]*3+[("K","K")]+[("WR",None)]*3:
+            i = str(len(raw)); n = sum(v["team"] == t and v["position"] == p for v in raw.values())+1; raw[i] = dict(full_name=f"{t} {p}{n}", position=p, team=t, depth_chart_position=sp, depth_chart_order=n, injury_status="IR" if sp is None else None, injury_body_part="Knee" if sp is None else None)
+    I = {v["full_name"]: i for i, v in raw.items()}; f = tempfile.mkdtemp()+"/s/d.json"; get = lambda: calls.append(1) or raw
+    D = H.daily("2026-12-31T14:00Z", f, get); assert len(D["p"]) == len(raw) and D["day"] == "2026-12-31"
+    for now in ("2026-12-31T23:59Z", "2027-01-01T04:00Z", "2027-01-01T12:59Z"): assert H.daily(now, f, get)["day"] == "2026-12-31" and len(calls) == 1      # until 8 in the morning Eastern
+    assert H.daily("2027-01-01T13:01Z", f, get)["day"] == "2027-01-01" and len(calls) == 2; bad = H.daily("2027-01-02T14:00Z", f, lambda: calls.append(1) or {}); assert bad["p"] == D["p"] and bad["at"] == "2027-01-01T13:01Z"; H.daily("2027-01-02T15:00Z", f, get); assert len(calls) == 3      # a bad file isn't asked for twice
+    W = pd.DataFrame(dict(espn_id=[900.], sleeper_id=[float(I["CIN RB1"])])); find = H.ids(D["p"], W); x = lambda n, s, at, **k: dict(player_name=n, team_abbr=n[:3].strip(), status=s, status_since=at, **k); h = lambda n, a, b, at: dict(player_name=n, team_abbr=n[:3].strip(), old_status=a, new_status=b, changed_at=at)
+    st, why = H.status(D, [dict(player_name="C. Back", team_abbr="CIN", espn_athlete_id="900", status="Out", status_since="2026-12-31T20:00:00Z", injury_type="Ankle"), x("KC WR1","Injured Reserve","2026-12-31T21:00:00.123456Z"), x("DAL WR2","Mystery","2026-12-31T21:00:00Z")], [], [], find)
+    assert st[I["CIN RB1"]] == ["Out","Ankle"] and st[I["KC WR1"]][0] == "IR" and I["DAL WR2"] not in st; d = H.depth(D, st)
+    assert I["CIN RB1"] not in d and d[I["CIN RB2"]] == ["RB",1,2,[I["CIN RB1"]]] and d[I["CIN RB3"]][:3] == ["RB",2,3] and d[I["DAL RB2"]] == ["RB",2]
+    assert [d[I[f"KC WR{n}"]][1] for n in range(2, 7)] == [1,2,3,4,5] and I["KC WR7"] not in d and not any(v[0] == "K" for v in d.values())      # receivers move up in the overall order; anyone off the chart has no number
+    D["p"][I["GB RB1"]][3] = "Out"; D["p"][I["GB WR1"]][3] = "Questionable"; D["p"][I["GB TE1"]][3] = "IR"                                     # in the daily file
+    st, why = H.status(D, [], [h("GB RB1","Out","","2026-12-31T22:00:00Z"), h("GB TE1","Injured Reserve",None,"2026-12-31T22:00:00Z"), h("GB WR1","Questionable",None,"2026-12-31T09:00:00Z")], [], find); assert I["GB RB1"] not in st and st[I["GB TE1"]][0] == "IR" and st[I["GB WR1"]][0] == "Questionable"      # cleared since; reserve lists wait for the next file; older than the file: ignored
+    L = lambda s: [dict(teams=[dict(status=s, players=[dict(player_name="GB WR1", team_abbr="GB", role="inactive"), dict(player_name="GB RB1", team_abbr="GB", role="bench")])])]
+    st, _ = H.status(D, [], [], L("confirmed"), find); assert st[I["GB WR1"]][0] == "Out" and I["GB RB1"] not in st; st, _ = H.status(D, [], [], L("expected"), find); assert st[I["GB WR1"]][0] == "Questionable"
 
 def test_freeze_and_scratch():
     d = tempfile.mkdtemp(); f = d+"/w.json"; s = {"CIN":dict(opp="IND",home=0,ko="2026-12-26T21:30Z",final=0),"IND":dict(opp="CIN",home=1,ko="2026-12-26T21:30Z",final=0),"SF":dict(opp="KC",home=0,ko="2026-12-27T21:25Z",final=0),"KC":dict(opp="SF",home=1,ko="2026-12-27T21:25Z",final=0)}
