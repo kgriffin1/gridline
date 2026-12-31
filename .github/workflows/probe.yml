@@ -7,5 +7,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q -r requirements.txt
       - env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
         run: python pipeline/probe.py
