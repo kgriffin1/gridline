@@ -1,11 +1,11 @@
-"""Kickers and defenses, forecast as stats so any league's rules can be applied. No sportsbook or exchange line covers most of what they score, and expert ranks assume one standard set of rules.
+"""Kickers and defenses, forecast as stats so any league's rules can be applied. No sportsbook or exchange line covers most of what they score, and published projections assume one standard set of rules.
 1. Regressions (fit_kdst.py; lasso for defenses, ridge for kickers) predict a few averages from the points Vegas expects from each team, home field, weather, both teams' recent games
    and, for defenses, the quarterback they face: how often he is sacked and intercepted, and how much he has played.
    Defenses: sacks, takeaways, points and yards allowed. Kickers: field goals under 40, 40-49 and 50+, misses, extra points.
 2. A library of real games since 2016 (site/data/kd.json) is reweighted, as little as possible, until its averages match the prediction. That keeps the real shape and the real links between stats.
    The weights are exp(sum of th x stat), so a forecast is just the few numbers in th.
 3. The app scores every game in the library under the league's rules; the weighted results are the forecast.
-On 2021-2026 seasons left out of the fit this beat the expert-rank curves for defenses in five of six seasons and for kickers in all six (research/kdst.md)."""
+Tested on the 2021-2026 seasons, each forecast from earlier ones only (research/kdst.md)."""
 import json, os
 import numpy as np, pandas as pd
 from common import team
@@ -125,11 +125,11 @@ def games(G, season, week):
     return out
 
 def apply(players, D, G, season, week, M, levels, qbs=None):
-    """Replaces the expert-rank forecast of every kicker and defense in the list. D: table() rows; only games before this week are used. qbs: faced(); without it, or for a team not in it, a typical backup's record is used"""
+    """Forecasts every kicker and defense in the list. D: table() rows; only games before this week are used. qbs: faced(); without it, or for a team not in it, a typical backup's record is used"""
     D = D[(D.season < season)|((D.season == season)&(D.week < week))]; D = D[D.season >= season-1]; S = games(G, season, week); X = {p: inputs(p, D, S, M.m[p]["avg"]) for p in ("K","DST")}; n = 0
     for p in players:
         if p["pos"] not in X or p["team"] not in X[p["pos"]]: continue
-        th, m, q = M.forecast(p["pos"], {**X[p["pos"]][p["team"]], **(qbs or {}).get(S[p["team"]]["opp"], {})}, levels); p.update(src="kd", book="Vegas totals and recent games", th=th, m=dict(all=round(m, 2)), q=dict(all=[int(round(v*10)) for v in q])); p.pop("mx", None); n += 1
+        th, m, q = M.forecast(p["pos"], {**X[p["pos"]][p["team"]], **(qbs or {}).get(S[p["team"]]["opp"], {})}, levels); p.update(src="kd", book="Vegas totals and recent games", th=th, m=dict(all=round(m, 2)), q=dict(all=[int(round(v*10)) for v in q])); n += 1
     return n
 
 def stats(season, G):
@@ -140,13 +140,3 @@ def stats(season, G):
 def lines(D, season, week):
     """{(team, pos): the stat line of a finished game}, for scoring it under any rules"""
     d = D[(D.season == season)&(D.week == week)]; f = lambda r, C: [round(float(getattr(r, "int_" if c == "int" else c)), 1) for c in C]; d = d.rename(columns={"int":"int_"}); return {(r.team, p): f(r, C) for r in d.itertuples() for p, C in (("K", KC), ("DST", DC))}
-
-if __name__ == "__main__":                                # python pipeline/kdst.py 2026 1 16: gives finished weeks this forecast, from what was known before each of them
-    import sys, sources as S
-    from ladders import LEVELS
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); s, a, b = map(int, sys.argv[1:4]); G = S.csv(f"{S.NFLVERSE}/schedules/games.csv"); D = stats(s, G); M = load(); B = S.box_scores(s); W = S.csv(f"{S.NFLVERSE}/rosters/roster_{s}.csv")
-    for w in range(a, b+1):
-        f = f"data/projections/{s}-{w:02d}.json"; d = json.load(open(f)); n = apply(d["players"], D, G, s, w, M, LEVELS, faced(record(B[(B.season < s)|(B.week < w)], s), d["players"], W)); d["gamma_all"] = [p for p in d.get("gamma_all", []) if p["pos"] not in ("K","DST")]; main = lambda p: p["m"].get("half", p["m"].get("p4", p["m"].get("all", 0))); d["players"].sort(key=main, reverse=True); json.dump(d, open(f, "w"), separators=(",",":"))
-        v = f"data/views/{s}-{w:02d}.json"; ids = {p["id"] for p in d["players"] if p["pos"] in ("K","DST")}
-        if os.path.exists(v): V = json.load(open(v)); json.dump({t: {i: x for i, x in L.items() if i not in ids} for t, L in V.items()}, open(v, "w"), separators=(",",":"))
-        print(w, n)

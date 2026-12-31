@@ -1,6 +1,5 @@
 """Collects ordinary Sleeper leagues for the lineup test by following leaguemates outward from one user, through Sleeper's documented read-only API: that user's leagues, then the leagues of everyone in them,
-and so on until there are enough. Best ball and chopped leagues are left out. Each league's earlier seasons are followed back through previous_league_id.
-Stored: scoring, spots, player lists, starters and scores, in a random order. No league, team or member is stored or printed. Sleeper asks for fewer than 1,000 calls a minute; this makes at most 600.
+and so on until there are enough. Best ball and chopped leagues are left out. Stored: scoring, spots, player lists, starters and scores, in a random order. No league, team or member is stored or printed. Sleeper asks for fewer than 1,000 calls a minute; this makes at most 600.
 python pipeline/crawl.py 1000 leagues.jsonl.gz projections.json.gz, with the starting user in the workflow's input (read from the event file, so it doesn't end up in the log)"""
 import collections, gzip, json, os, random, re, sys, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -32,7 +31,7 @@ def season(l, weeks):
     return dict(season=int(l["season"]), po=po, n=l["total_rosters"], kind={0:"redraft",1:"keeper",2:"dynasty"}.get(l["settings"].get("type"), "other"), slots=l["roster_positions"], scoring={k: v for k, v in l["scoring_settings"].items() if v}, weeks=out)
 
 def history(l, have):
-    """This season and every earlier one, newest first"""
+    """This season, and earlier ones when there are forecasts for them, newest first"""
     out = []; first = season(l, have[NOW])
     if not first: return []
     out.append(first)
@@ -63,7 +62,7 @@ def crawl(user, n, have, write, seed=16):
     print("waves [people, leagues]:", sizes, "left out:", dict(why))
 
 if __name__ == "__main__":
-    have = {NOW: sorted(map(int, json.load(open("site/data/weeks.json"))["wk"]))}; have.update({s: sorted(map(int, json.load(gzip.open(f"data/past/{s}.json.gz"))["wk"])) for s in range(FIRST, NOW)})
+    have = {NOW: sorted(map(int, json.load(open("site/data/weeks.json"))["wk"]))}
     C = collections.defaultdict(collections.Counter); used = collections.defaultdict(set); f = gzip.open(sys.argv[2], "wt", 5)
     def write(h):                                        # straight to disk, one line per league: a thousand don't fit in memory
         f.write(json.dumps(h, separators=(",", ":"))+"\n"); x = h[0]; C["seasons"].update(y["season"] for y in h); C["kind"].update([x["kind"]]); C["teams"].update([x["n"]]); C["per catch"].update([x["scoring"].get("rec", 0)]); C["quarterbacks"].update(["superflex" if "SUPER_FLEX" in x["slots"] or x["slots"].count("QB") > 1 else "one"])

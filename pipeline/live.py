@@ -1,9 +1,9 @@
-"""In-game forecasts. Kalshi keeps trading full-game totals while a game is on, so its prices already include what a player has done, the score, the
+"""In-game forecasts. The Kalshi exchange keeps trading full-game totals while a game is on, so its prices (read through PropLine) already include what a player has done, the score, the
 time left and injuries. Runs every five minutes during games (live.yml) and writes live.json to the "live" branch, which the app reads.
 Nothing here touches the pre-game forecasts: those stay locked at kickoff."""
-import json, os, re, sys, datetime as dt
+import json, os, datetime as dt
 import numpy as np, pandas as pd
-import sources as S
+import propline, sources as S
 from common import key
 from ladders import simulate, quantiles, fit, uncross, Negbin, PerCatch, Carries, YARDS
 
@@ -30,7 +30,7 @@ class Ladder:
     def __init__(self, stat, L):
         self.yards = stat in YARDS; L = [(n, b, k) if p is None else (n, p, p) for n, b, k, p in trim(L)]; hi, P = 1., []
         for i, (n, b, a) in enumerate(L):
-            hi = min(hi, a) if a > 0 else hi; P.append((n, min((b+a)/2, hi) if b >= 1 or S.usable(b, a) else None, hi, min(max(x[1] for x in L[i:]), hi)))
+            hi = min(hi, a) if a > 0 else hi; P.append((n, min((b+a)/2, hi) if b >= 1 or propline.usable(b, a) else None, hi, min(max(x[1] for x in L[i:]), hi)))
         done = [n for n, p, *_ in P if p is not None and p >= SURE]; lo = max(done, default=0); P = [x for x in P if x[0] > lo]
         x, s, c = [float(lo)], [1.], 1.
         for k, (n, p, h, bid) in enumerate(P):
@@ -58,26 +58,15 @@ class Ladder:
         return y
 
 def quotes(raw):
-    """-> {(home, player key): {stat: [(n, bid, ask)]}}, open markets and the ones already settled "yes"."""
-    out = {}
-    for s, evs in raw.items():
-        for e in evs:
-            tm = S.split_teams(e.get("event_ticker", ""))
-            if not tm: continue
-            for m in e.get("markets") or []:
-                a = re.match(r"\s*(.+?)\s*:\s*(\d+)\+", m.get("yes_sub_title") or m.get("title") or "")
-                if not a or re.search(r"D/ST|Defense", a.group(1)): continue
-                b, k = S.num(m.get("yes_bid_dollars")), S.num(m.get("yes_ask_dollars"))
-                if m.get("result") == "yes": b = k = 1.
-                elif m.get("status") not in ("active", "open", None) or b is None or k is None or m.get("result"): continue
-                out.setdefault((tm[1], key(a.group(1))), {}).setdefault(S.SERIES[s], []).append((int(a.group(2)), b, k))
-    return out
+    """-> {(home, player key): {stat: [(n, bid, ask)]}}, open lines and the ones already won."""
+    from run import NAMES
+    return {k: v[2] for k, v in propline.exchange(raw, NAMES).items()}
 
 def shown(pos, Q, ch):
-    """The prices themselves, for his page: {stat: [the highest line already reached, [[line, bid, ask, its chance in the forecast], ...]]}, trimmed as above"""
+    """Our chance of each line, for his page: {stat: [the highest line already reached, [[line, chance], ...]]}, trimmed as above. The prices themselves aren't saved: this file is public."""
     out = {}
     for s in STATS[pos]:
-        L = trim(Q.get(s, [])); hit = max((n for n, b, *_ in L if b >= 1), default=0); L = [[n, round(b, 2), round(k, 2), round(ch.get(s, {}).get(n, 0), 4)] for n, b, k, p in L if n > hit and b < 1]
+        L = trim(Q.get(s, [])); hit = max((n for n, b, *_ in L if b >= 1), default=0); L = [[n, round(ch.get(s, {}).get(n, 0), 4)] for n, b, k, p in L if n > hit and b < 1]
         if hit or L: out[s] = [hit, L]
     return out
 
@@ -134,7 +123,7 @@ def main():
     season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
     at, shows = published(); on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", at) or None, week_end([pd.Timestamp(k) for k in kos.values()]).strftime("%Y-%m-%dT%H:%MZ"), shows is not None and shows < week)
     if on:
-        out = build(S.kalshi_raw(), d.get("players", []), json.load(open("data/model.json")), now); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds"); output("push=1")
+        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); log = {}; out = build(propline.fetch(key_, log, "kalshi") if key_ else [], d.get("players", []), json.load(open("data/model.json")), now); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
     print(dict(games_on=on, full_update=full, next=wait)); output(f"full={int(full)}"); output(f"next={wait}")
 
 if __name__ == "__main__": os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); main()

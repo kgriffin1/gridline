@@ -1,14 +1,14 @@
-"""PropLine: sportsbook player props, blended with Kalshi. Needs the PROPLINE_KEY repository secret; without it this step is skipped.
-Their terms (read December 29, 2026) allow showing prices in an app, public pages included, but not publishing the feed as a dataset. So nothing raw is saved in the repository; the app
-gets each book's main line for one player at a time, when a stat is tapped (breakdown.py).
+"""PropLine: every betting line the app uses, from sportsbooks and from the Kalshi exchange, in one request for all games. Needs the PROPLINE_KEY repository secret.
+Their terms (read December 30, 2026) allow showing prices in an app, public pages included, and keeping your own records, but not publishing the data in bulk. So no price is ever saved in this repository:
+it holds forecasts only. The app gets each source's main line for one player at a time, when a stat is tapped (breakdown.py). Records for testing go to a separate private repository, which collects its own.
 The key travels in a header, never in a web address, so it can't end up in an error message or a log."""
-import gzip, json, time, urllib.request, urllib.error
+import datetime as dt, gzip, json, time, urllib.request, urllib.error
 from common import key as key_
 
 BASE = "https://api.prop-line.com/v1/sports/football_nfl"
 STAT = {"player_pass_yds":"pass_yds","player_pass_tds":"pass_tds","player_rush_yds":"rush_yds","player_reception_yds":"rec_yds","player_receptions":"rec","player_pass_interceptions":"ints","player_fumbles_lost":"fum","player_anytime_td":"tds","player_2plus_td":"tds"}
 YESNO = {"player_fumbles_lost":1,"player_anytime_td":1,"player_2plus_td":2}      # quoted as yes/no, with no number
-# read directly already, or fixed-payout pick'em games whose "prices" are not odds
+# read separately (exchange, below), or fixed-payout pick'em games whose "prices" are not odds
 SKIP = {"kalshi","polymarket","polymarket_us","prizepicks","underdog","sleeper","dabble","parlayplay","pick6","draftkings_pick6","betr","courtside","rebet","fliff","sportzino","onyx","smarkets"}
 # Weight = share of US regulated betting volume (state filings, March 2026). Nobody publishes volume per prop, so one share is used for every line.
 # Checked in December 2026 on 2,511 catches and receiving-yards props, weeks 2-16, against results and the other books at the same line: nothing beat these weights by
@@ -43,21 +43,62 @@ def call(path, key, log):
             if e.code in (400, 401, 403, 404) or i == 2: raise RuntimeError(f"PropLine answered {e.code}") from None      # "from None": no request details in the log
             time.sleep(min(30, float(e.headers.get("Retry-After") or 3*(i+1))))
 
-def fetch(key, games, log):
-    """games: {(away, home) team names} still to be played -> list of event odds. One request for the list, then one per game."""
-    out = []; ev = call("/events", key, log); ev = ev.get("events", ev.get("data", [])) if isinstance(ev, dict) else ev; ask = ",".join(sorted(STAT))
-    for e in ev:
-        if (e.get("away_team"), e.get("home_team")) not in games: continue
-        try: out.append(call(f"/events/{e['id']}/odds?markets={ask}", key, log))
-        except RuntimeError as x:
-            if "404" not in str(x): raise                 # a game with no props yet is fine, a refused key is not
-    log["propline_games"] = len(out); return out
+def fetch(key, log, books=None):
+    """Every game's lines, games in progress included, in one request -> list of games. books: only these; decided lines are marked "won" or "lost"."""
+    ev = call("/odds?includeDecided=true&markets="+",".join(sorted(STAT))+(f"&bookmakers={books}" if books else ""), key, log); ev = ev.get("events", ev.get("data", [])) if isinstance(ev, dict) else ev; log["propline_games"] = len(ev); return ev
+
+def started(ev, now): return bool(ev.get("live")) or bool(now and ev.get("commence_time") and ev["commence_time"][:16] <= now[:16])
+
+def exchange(raw, names, book="kalshi"):
+    """The Kalshi order book as PropLine passes it on: {(home, player key): (away, player, {stat: [(n, bid, ask)]})}, for n or more. The price to sell is what the other side costs, taken from 1.
+    A side nobody offers is 0 or 1. A line already won is (n, 1, 1)."""
+    out = {}
+    for ev in raw:
+        aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
+        for bk in ev.get("bookmakers", []) if aw and hm else []:
+            if bk.get("key") != book: continue
+            L = {}
+            for m in bk.get("markets", []):
+                st = STAT.get(m.get("key"))
+                if not st or m.get("period") or m.get("team") or m.get("suspended_at"): continue
+                for o in m.get("outcomes", []):
+                    who, nm, pt, dec = o.get("description") or m.get("description"), str(o.get("name", "")).lower(), o.get("point"), o.get("price_decimal"); side = "a" if nm in ("over","yes") else "b" if nm in ("under","no") else None
+                    if m["key"] in YESNO: pt = YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
+                    if not who or pt is None or side is None or "D/ST" in who or "Defense" in who: continue
+                    v = L.setdefault((who, st, int(pt)+1), {})
+                    if o.get("decided"): v["won"] = (o["decided"] == "won") == (side == "a"); continue
+                    if lag(o, m) > 60: continue
+                    if dec is None and o.get("price") and abs(o["price"]) >= 100: dec = 1/implied(o["price"])
+                    if dec and dec > 1: v[side] = round(1/dec, 3)
+            for (who, st, n), v in L.items():
+                if "won" in v and not v["won"]: continue
+                b, a = (1., 1.) if v.get("won") else (round(1-v["b"], 3) if "b" in v else 0., v.get("a", 1.))
+                if (b, a) != (0., 1.): out.setdefault((hm, key_(who)), (aw, who, {}))[2].setdefault(st, []).append((n, b, a))
+    return out
+
+def usable(b, a):
+    """Is an exchange quote tight enough to say something?"""
+    return not (b is None or a is None or a <= 0 or a > 1 or a < b) and a-b <= min(.15, max(.04, .5*min((a+b)/2, 1-(a+b)/2)))
+
+def rows(X):
+    """exchange() -> rows like the ones from quotes(). A set of lines needs one near the middle: with only far-out ones left the fit would be guesswork, so the stat is dropped."""
+    out = []
+    for (hm, _), (aw, who, D) in X.items():
+        for st, L in D.items():
+            q = [(n, b, a) for n, b, a in L if usable(b, a)]
+            if st == "tds": q = [x for x in q if x[0] != 2 or x[1] > 0]+[(2, 2*max(a-.0125, .72*a)-a, a) for n, b, a in L if n == 2 and b == 0 and a <= .6]      # only the asking price is passed on for two touchdowns: the middle sits this far below it (1,521 quotes)
+            if st == "tds" or any(.2 <= (b+a)/2 <= .8 for _, b, a in q): out += [dict(away=aw, home=hm, player=who, stat=st, n=n, p=(b+a)/2, w=1/(a-b+.01), bid=b, ask=a, book="Kalshi") for n, b, a in q]
+    return out
+
+def lag(o, m):
+    """Seconds between a book's last update and the last time it showed this line; more than a minute means the line was pulled"""
+    t = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")); a, b = o.get("last_seen_at"), m.get("last_update"); return (t(b)-t(a)).total_seconds() if a and b and len(a) > 16 and len(b) > 16 else 0.
 
 def american(i): return round(100/i-100) if i <= .5 else -round(100*i/(1-i))
 
-def quotes(raw, names, detail=None):
+def quotes(raw, names, detail=None, now=None):
     """Two-sided prices give each book's fair chance; its one-sided alternate lines are scaled to agree with them. A book with no two-sided line for a stat is ignored.
-    -> the same rows as Kalshi: away, home, player, stat, n (X >= n), p, w
+    -> the same rows as rows() gives for the exchange: away, home, player, stat, n (X >= n), p, w
     detail: a dict to fill with what each book said, {(home, player key): {stat: {book: entry}}}, left-out books and the reason included."""
     acc, det = {}, {} if detail is None else detail; slot = lambda hm, pl, st: det.setdefault((hm, key_(pl or "")), {}).setdefault(st, {})
     def note(hm, pl, st, bk, **e):
@@ -67,7 +108,7 @@ def quotes(raw, names, detail=None):
         if bk != b and bk not in S[b]["also"]: S[b]["also"].append(bk)
     for ev in raw:
         aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
-        if ev.get("live") or not aw or not hm: continue
+        if started(ev, now) or not aw or not hm: continue
         for bk in ev.get("bookmakers", []):
             dfs = bk.get("key") in SKIP
             if dfs and bk["key"] != "underdog": continue
@@ -81,7 +122,7 @@ def quotes(raw, names, detail=None):
                     pt, pr, nm = o.get("point"), o.get("price"), str(o.get("name", "")).lower(); side = "o" if nm in ("over","yes") else "u" if nm in ("under","no") else None
                     if m["key"] in YESNO: pt = YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
                     if pt is None or not pr or abs(pr) < 100 or side is None: continue
-                    if o.get("last_seen_at") and m.get("last_update") and o["last_seen_at"][:16] < m["last_update"][:16]: gone.add((o.get("description") or m.get("description"), st)); continue   # pulled by the book
+                    if lag(o, m) > 60: gone.add((o.get("description") or m.get("description"), st)); continue   # pulled by the book
                     n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1               # "50+" is 50 or more; over 49.5 is too
                     L.setdefault((o.get("description") or m.get("description"), st), {}).setdefault(n, {})[side] = implied(pr)
             for pl, st in gone-set(L): note(hm, pl, st, bk["key"], why=GONE)

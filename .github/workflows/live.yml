@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     environment: { name: "${{ inputs.wait != 'now' && inputs.wait || '' }}" }                # empty: no environment, so it starts at once
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
     steps:
       - name: Did the timer work?
         id: t

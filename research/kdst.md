@@ -6,12 +6,10 @@ Regressions predict a few averages; a library of 1,200 real games per position (
 
 ## Test: 2021-2026, each season forecast from earlier ones only, usual Sleeper rules
 
-| | games | corr | was (expert rank + Vegas) | rmse | was | CRPS | was | in 80% range |
-|---|---|---|---|---|---|---|---|---|
-| defenses | 2,952 | .283 | .251 | 5.742 | 5.794 | 3.19 | 3.226 | .83 |
-| kickers | 2,847 | .150 | .118 | 4.566 | 4.587 | 2.588 | 2.613 | .812 |
-
-Squared error saved, by week: t = 2.9 for defenses (before the quarterback input below), 1.7 for kickers. Correlation better in all 6 seasons for both.
+| | games | corr | rmse | CRPS | in 80% range |
+|---|---|---|---|---|---|
+| defenses | 2,952 | .283 | 5.742 | 3.19 | .83 |
+| kickers | 2,847 | .150 | 4.566 | 2.588 | .812 |
 
 ## Real leagues' rules (2026 leagues from the lineup study)
 
@@ -23,22 +21,17 @@ Leagues with other rules: corr .308 with their rules, .298 with the usual ones (
 
 Same in 96-100% of games for sacks, interceptions, safeties, return yards, yards allowed and every kick. Points allowed leave out 6 for each touchdown and 2 for each safety scored against the offense. A blocked kick counts as a miss. Fumbles on special teams are listed apart (def_st_ff, def_st_fum_rec).
 
-## Against Sleeper's own projections, 2021-2026 (kdst_compare.py, run by kdst_study.yml)
+## Against Sleeper's own projections, 2021-2026
 
 Usual Sleeper rules, same games. Our Vegas lines are the closing ones; Sleeper's numbers are its last update, made around kickoff or later.
 
-| | games | corr ours | Sleeper | FantasyPros rank* | rmse ours | Sleeper | squared error saved, t by week | top 5 a week, ours / Sleeper |
-|---|---|---|---|---|---|---|---|---|
-| defenses | 3,198 | .288 | .242 | .259 | 5.771 | 5.867 | 4.0 | 9.76 / 9.88 |
-| kickers | 3,122 | .161 | .117 | .123 | 4.627 | 4.682 | 3.8 | 8.84 / 8.63 |
+| | games | corr ours | Sleeper | rmse ours | Sleeper | squared error saved, t by week | top 5 a week, ours / Sleeper |
+|---|---|---|---|---|---|---|---|
+| defenses | 3,198 | .288 | .242 | 5.771 | 5.867 | 4.0 | 9.76 / 9.88 |
+| kickers | 3,122 | .161 | .117 | 4.627 | 4.682 | 3.8 | 8.84 / 8.63 |
 
-*On the 2,952 and 2,880 games with a rank, where ours are .283 and .157.
-All three in one regression: ours t = 5.6 and 5.6, Sleeper 0.8 and 1.4, FantasyPros 1.6 and 0.2. A blend with Sleeper, its weight learned on earlier seasons, made the miss bigger for both.
+A blend with Sleeper, its weight learned on earlier seasons, made the miss bigger for both.
 Sleeper puts all of a defense's chance in one points-allowed step (the one its average falls in), which costs it accuracy.
-
-## FantasyPros' ranks as an input
-
-Rank, less what our inputs already say about it, added to each regression; learned on earlier seasons, tested on 2022-2026. Correlation without and with it: sacks .252/.252, takeaways .090/.089, defensive touchdowns .051/.044, points allowed .402/.401, yards allowed .400/.402, total points .287/.287; kickers' total points .155/.154. No gain has t above 0.6. The ranks come from a weekly file, sometimes days before kickoff.
 
 ## Lasso, more inputs
 

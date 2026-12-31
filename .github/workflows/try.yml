@@ -1,0 +1,23 @@
+name: Try
+on: { push: { branches: [try] } }
+permissions: { contents: write }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q -r requirements.txt
+      - run: python tests/test_pipeline.py | tail -1 && node tests/engine.test.js | tail -1 && node tests/kdst.test.js | tail -1
+      - env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
+        run: |
+          time python pipeline/run.py; time python pipeline/live.py
+          python - <<'P'
+          import json, glob
+          d = json.load(open("data/projections/2026-17.json")); P = d["players"]; print("RESULT", {s: sum(p["src"] == s for p in P) for s in ("props","proj","kd")}, "books", {b: sum(p["book"] == b for p in P) for b in {p["book"] for p in P}}, "src files", len(glob.glob("site/data/src/*")))
+          T = [json.load(open(f)) for f in glob.glob("site/data/src/*")]; print("stats with an exchange line", sum(bool(s["k"]) for t in T for s in t["s"].values()), "of", sum(len(t["s"]) for t in T))
+          print("any price saved?", [k for k in ("bid","ask") if k in open("site/data/current.json").read()], "props widths", {len(r) for p in P for r in p.get("props", [])})
+          P
+      - run: |
+          git config user.name t; git config user.email t@t; git add data site/data; git reset -q site/data/src 2>/dev/null || true; git commit -qm "Try output"; git push -q -f origin HEAD:try-out
