@@ -1,22 +1,22 @@
 {
- "at": "2026-12-31T14:54Z",
+ "at": "2026-12-31T15:49Z",
  "week": 17,
- "props": 231,
+ "props": 232,
  "projected": 242,
  "sources": {
-  "propline_requests_left": 735,
+  "propline_requests_left": 732,
   "propline_games": 16,
   "propline": "ok",
-  "exchange_lines": 2422,
-  "sportsbook_lines": 11016,
+  "exchange_lines": 2431,
+  "sportsbook_lines": 11034,
   "players_by_stat": {
    "fum": 17,
    "ints": 58,
    "pass_tds": 64,
    "pass_yds": 66,
-   "rec": 365,
-   "rec_yds": 368,
-   "rush_yds": 190,
+   "rec": 366,
+   "rec_yds": 369,
+   "rush_yds": 191,
    "tds": 346
   },
   "sleeper_players": "ok",
@@ -39,6 +39,14 @@
   "grading": "ok"
  },
  "coverage": {
+  "LA-TB": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 12,
+   "rec_yds": 26,
+   "rec": 26,
+   "tds": 20
+  },
   "DEN-NE": {
    "pass_yds": 4,
    "pass_tds": 4,
@@ -46,54 +54,6 @@
    "rec_yds": 27,
    "rec": 27,
    "tds": 24
-  },
-  "CLE-IND": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 13,
-   "rec_yds": 26,
-   "rec": 26,
-   "tds": 18
-  },
-  "BAL-CIN": {
-   "pass_yds": 6,
-   "pass_tds": 4,
-   "rush_yds": 15,
-   "rec_yds": 33,
-   "rec": 31,
-   "tds": 22
-  },
-  "CHI-DET": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 11,
-   "rec_yds": 24,
-   "rec": 24,
-   "tds": 19
-  },
-  "PHI-SF": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 7,
-   "rec_yds": 11,
-   "rec": 11,
-   "tds": 24
-  },
-  "CAR-SEA": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 10,
-   "rec_yds": 17,
-   "rec": 17,
-   "tds": 20
-  },
-  "PIT-TEN": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 10,
-   "rec_yds": 18,
-   "rec": 18,
-   "tds": 19
   },
   "DAL-NYG": {
    "pass_yds": 4,
@@ -103,29 +63,21 @@
    "rec": 17,
    "tds": 24
   },
-  "BUF-MIA": {
+  "PIT-TEN": {
    "pass_yds": 4,
    "pass_tds": 4,
-   "rush_yds": 11,
-   "rec_yds": 25,
-   "rec": 25,
-   "tds": 25
-  },
-  "KC-LAC": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 12,
-   "rec_yds": 26,
-   "rec": 26,
-   "tds": 21
-  },
-  "MIN-NYJ": {
-   "pass_yds": 2,
-   "pass_tds": 2,
    "rush_yds": 10,
-   "rec_yds": 24,
-   "rec": 24,
+   "rec_yds": 18,
+   "rec": 18,
    "tds": 19
+  },
+  "PHI-SF": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 7,
+   "rec_yds": 11,
+   "rec": 11,
+   "tds": 24
   },
   "ATL-NO": {
    "pass_yds": 4,
@@ -143,29 +95,77 @@
    "rec": 26,
    "tds": 26
   },
-  "LA-TB": {
+  "BAL-CIN": {
+   "pass_yds": 6,
+   "pass_tds": 4,
+   "rush_yds": 14,
+   "rec_yds": 33,
+   "rec": 31,
+   "tds": 22
+  },
+  "CLE-IND": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 13,
+   "rec_yds": 26,
+   "rec": 26,
+   "tds": 18
+  },
+  "CAR-SEA": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 10,
+   "rec_yds": 17,
+   "rec": 17,
+   "tds": 20
+  },
+  "BUF-MIA": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 11,
+   "rec_yds": 25,
+   "rec": 25,
+   "tds": 25
+  },
+  "MIN-NYJ": {
+   "pass_yds": 2,
+   "pass_tds": 2,
+   "rush_yds": 10,
+   "rec_yds": 24,
+   "rec": 24,
+   "tds": 19
+  },
+  "CHI-DET": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 11,
+   "rec_yds": 24,
+   "rec": 24,
+   "tds": 19
+  },
+  "KC-LAC": {
    "pass_yds": 4,
    "pass_tds": 4,
    "rush_yds": 12,
    "rec_yds": 26,
    "rec": 26,
-   "tds": 20
-  },
-  "ARI-LV": {
-   "pass_yds": 4,
-   "pass_tds": 4,
-   "rush_yds": 8,
-   "rec_yds": 20,
-   "rec": 20,
-   "tds": 23
+   "tds": 21
   },
   "GB-HOU": {
    "pass_yds": 4,
    "pass_tds": 4,
-   "rush_yds": 13,
+   "rush_yds": 14,
    "rec_yds": 24,
    "rec": 23,
    "tds": 21
+  },
+  "ARI-LV": {
+   "pass_yds": 4,
+   "pass_tds": 4,
+   "rush_yds": 9,
+   "rec_yds": 21,
+   "rec": 21,
+   "tds": 23
   }
  }
 }
