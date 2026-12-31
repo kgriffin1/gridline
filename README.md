@@ -45,8 +45,7 @@ Tests: `python tests/test_pipeline.py` and `node tests/engine.test.js`
 
 ## Data credits
 
-- Weeks 5 to 16 of 2026 were converted from [dkori/odds-derived-ff-projections](https://github.com/dkori/odds-derived-ff-projections) (AGPL-3.0). Only its published projection data was used, not its code.
-- Box scores, rosters and schedules: [nflverse](https://github.com/nflverse/nflverse-data). Injuries, depth charts and projections for players without lines: Sleeper (non-commercial use). Betting lines: PropLine.
+- Box scores, play-by-play, snaps, rosters and schedules: [nflverse](https://github.com/nflverse/nflverse-data), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed here: the data is combined, summarized and used to fit models. Injuries, depth charts and projections for players without lines: Sleeper (non-commercial use). Betting lines: PropLine.
 
 - Sportsbook weights were checked against lines saved publicly by [azcal/mbm-nfl](https://github.com/azcal/mbm-nfl) and [dkaps6/imtiredofthis](https://github.com/dkaps6/imtiredofthis). None of that data is in this repository.
 

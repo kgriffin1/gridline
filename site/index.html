@@ -239,7 +239,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>From there it works as it does for players with lines: the stats are <a href="#method/odds">simulated together 20,000 times</a> and scored under your league’s rules.</p>
 <p class="tst"><b>Are the ranges right?</b> On 2,800 player games from 2025 and 2026, which the widths hadn’t seen, the 80% ranges held 81% of scores. The distribution error was 0% to 1% lower than with one curve fitted to the points directly.</p>
 <p class="tst"><b>Why not our own model?</b> We built one: a lasso on recent box scores, snap counts, depth charts, injury reports, absent teammates, Vegas totals and the opponent. Each season from 2022 to 2026 was forecast from earlier ones. Its typical miss was 1.6% smaller than Sleeper’s for quarterbacks, 1.9% larger for backs, 0.6% larger for receivers and about the same for tight ends. For this season’s backs without lines, Sleeper was clearly closer (3.20 points against 3.64, on 123 games), so the simpler choice won.</p>
-<p class="tst"><b>A known weakness.</b> Books skip players with small roles, so having no lines near kickoff is a hint in itself. In Weeks 1 to 16 of 2026, backs, receivers and tight ends without lines who were projected for 4 points or more averaged 6.6 and scored 4.9. There are only about six of them a week.</p>
+<p class="tst"><b>A known weakness.</b> Books skip players with small roles, so having no lines near kickoff is a hint in itself. In Weeks 1 to 15 of 2026, backs, receivers and tight ends without lines who were projected for 4 points or more averaged 7.2 and scored 6.3. There are only about 9 of them a week. (Week 16 is left out, because many starters’ lines weren’t saved.)</p>
 <h3>Early in the week</h3><p>Until their lines are posted, everyone starts here, stars included. Each player switches to betting lines as soon as his main stat has them.</p>
 </section>
 <section class="ms" id="m-kd" data-g="Player forecasts" data-t="Kickers and defenses" data-d="Forecast as stats, scored by your league’s rules">
@@ -433,7 +433,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <svg id="zh" width="100%" height="230" role="img"></svg><p id="zhT" class="dim sm"></p>
 <p>The typical size is right, but the shape is lopsided, not simply fat-tailed. Scores can’t fall far below zero, so bad days bunch up around −1, while good days have a long right side. The lopsidedness is strongest for players with small projections. This doesn’t throw off win probabilities, because those use each player’s own curve, which has the long right side built in. It only means that a Z of +3 is much less rare here than a bell curve suggests, and −3 almost never happens.</p>
 <h3>The charts</h3><ul><li><b>Where results landed:</b> each score is placed at its percentile within that player’s forecast. If the forecasts are honest, a tenth of results fall in each bar. Tall outer bars would mean the ranges are too narrow.</li><li><b>Projected and actual points:</b> players grouped by projection. Dots on the line mean the average was right at every level.</li><li><b>Win probability:</b> of all the matchups given a 65% chance, about 65% should be won.</li></ul>
-<h3>Every source on the same players</h3><p>Kalshi alone, a FanDuel-based archive and Sleeper’s own projections, all in half PPR and only on player games that every source covered. Each source’s miss is divided by the same yardstick, so no source gains from claiming a wider range. Sleeper’s numbers are its last projection for each week.</p>
+<h3>Betting lines against Sleeper</h3><p>The app’s forecasts from betting lines and Sleeper’s own projections, on the same player games, in half PPR. Both misses are divided by the same yardstick, so neither side gains from claiming a wider range. Sleeper’s numbers are its last projection for each week.</p>
 </section>
 <section class="ms" id="m-worth" data-g="Checking the app" data-t="Wins added by the optimal lineup" data-d="Does it beat starting the highest projections?">
 <h2><span class="no">19</span>Wins added by the optimal lineup</h2><p class="short">The fairest test of the lineup advice: same roster, same opponent, app’s lineup against Sleeper’s highest projections, week after week.</p>
@@ -460,13 +460,13 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <li><b>Research counts only this season</b> through Week 17, so dynasty value is ignored.</li></ul>
 </section>
 <section class="ms" id="m-data" data-g="Checking the app" data-t="Data and credits" data-d="Where everything comes from">
-<h2><span class="no">21</span>Data and credits</h2><p class="short">All sources are public or free to read. Your own league is read straight from Sleeper or ESPN by your device and isn’t saved anywhere else.</p>
+<h2><span class="no">21</span>Data and credits</h2><p class="short">Where the numbers come from, and on what terms. Your own league is read straight from Sleeper or ESPN by your device and isn’t saved anywhere else.</p>
 <div class="scroll"><table class="tb"><tr><th>Source</th><th>Used for</th></tr>
 <tr><td>PropLine</td><td>All player lines before and during games, from sportsbooks and Kalshi</td></tr>
-<tr><td>nflverse</td><td>Box scores, kicking and defense stats, play-by-play, schedules, betting totals, snaps, rosters</td></tr>
+<tr><td><a href="https://github.com/nflverse/nflverse-data">nflverse</a></td><td>Box scores, kicking and defense stats, play-by-play, schedules, betting totals, snaps, rosters. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The app combines and summarizes the data and fits its models on it.</td></tr>
 <tr><td>Sleeper and ESPN</td><td>Your league, live scores, injury status, team depth charts, and Sleeper’s projections, for players without lines and for comparison</td></tr>
 <tr><td>azcal/mbm-nfl, dkaps6/imtiredofthis</td><td>Archived lines for the study of sportsbook weights</td></tr>
-<tr><td>dkori/odds-derived-ff-projections</td><td>The FanDuel-based archive on the Accuracy tab, and ideas for the simulation</td></tr></table></div>
+<tr><td>dkori/odds-derived-ff-projections</td><td>Ideas for the simulation. None of its data is used</td></tr></table></div>
 <p>The trade tools follow the approach Fantasy God Mode describes, and expected points the one ESPN describes. Neither publishes its code, so the numbers underneath are our own.</p>
 </section>
 </section>

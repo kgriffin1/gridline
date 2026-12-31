@@ -171,7 +171,7 @@ def parts(points, X):
 def pick(quint, table, rng):
     C = np.cumsum(table, 1); r = rng.random(len(quint)); return (r[:, None] > C[quint][:, :-1]).sum(1).astype(float)
 
-def turnovers(quint, model, rng): return pick(quint, model["qb"]["turnover_by_quintile"], rng)      # points, used by bootstrap.py
+def turnovers(quint, model, rng): return pick(quint, model["qb"]["turnover_by_quintile"], rng)
 
 def quantiles(x):
     return np.quantile(x, LEVELS)

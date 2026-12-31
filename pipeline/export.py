@@ -19,15 +19,15 @@ def accuracy(files, A, out):
     rows = []; cur = {}; SM = {f[-9:-5]: json.load(open(f)) for f in glob.glob("data/sleeper_miss/*.json")}      # Sleeper's misses by season and week
     for f in sorted(files):
         d = json.load(open(f)); s, w = d["season"], d["week"]
-        B = [p for p in d["players"] if "Sportsbooks" in p.get("book","")]; K = [p for p in d["players"] if "Kalshi" in p.get("book","") and "Sportsbooks" not in p["book"]]; F = [p for p in d["players"] if p["src"]=="props" and "Kalshi" not in p["book"] and "Sportsbooks" not in p["book"]]; live = {p["id"] for p in F}
-        for src, L in ((3, B), (2, K), (0, F+[p for p in d.get("fanduel", []) if p["id"] not in live]), (1, [p for p in d["players"] if p["src"]=="proj"]), (4, [p for p in d["players"] if p["src"]=="kd"])):
+        B = [p for p in d["players"] if "Sportsbooks" in p.get("book","")]; K = [p for p in d["players"] if "Kalshi" in p.get("book","") and "Sportsbooks" not in p["book"]]
+        for src, L in ((3, B), (2, K), (1, [p for p in d["players"] if p["src"]=="proj"]), (4, [p for p in d["players"] if p["src"]=="kd"])):
             for p in L:
                 a = idx.get((s, w, "dst"+p["team"] if p["pos"]=="DST" else key(p["name"]), p["pos"]))
                 if a is None: continue
                 g = {}
                 for k, q in p["q"].items():
-                    y = float(getattr(a, FM[k])); mine = src>0 or p["id"] in live; g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2)]+([round(spread(q),1)] if mine else [])      # the app's own forecast also carries its spread, the yardstick for Z
-                rows.append([s, w, p["name"], p["pos"], src, int(mine), SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src==0 else None, g])
+                    y = float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2), round(spread(q),1)]      # the spread is part of the yardstick for Z
+                rows.append([s, w, p["name"], p["pos"], src, 1, SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src in (2, 3) else None, g])
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
 
 def misses(path, files, done, A, fetch):
@@ -37,13 +37,13 @@ def misses(path, files, done, A, fetch):
     for f in sorted(files):
         d = json.load(open(f)); w = str(d["week"])
         if w in have or w not in done["wk"]: continue
-        P = sleeper_points(fetch(d["season"], d["week"])); L = {p["id"]: p for p in d["players"]+d.get("fanduel", []) if p["pos"] in ("QB","RB","WR","TE")}
+        P = sleeper_points(fetch(d["season"], d["week"])); L = {p["id"]: p for p in d["players"] if p["pos"] in ("QB","RB","WR","TE")}
         have[w] = {i: round(abs(float(idx[(int(w), key(p["name"]), p["pos"])])-P[i]), 1) for i, p in L.items() if i in P and (int(w), key(p["name"]), p["pos"]) in idx}
         os.makedirs(os.path.dirname(path), exist_ok=True); json.dump(have, open(path, "w"), separators=(",",":"))
     return {w: len(v) for w, v in have.items()}
 
 def current(path, model, out, G, A=None, lines=None):
-    d = json.load(open(path)); d.pop("fanduel", None)
+    d = json.load(open(path))
     if A is not None:                                     # final box scores for games already played
         idx = {(r.key, r.position): r for r in A[(A.season==d["season"])&(A.week==d["week"])].itertuples()}; done = {r.team for r in idx.values()}
         for p in d["players"]:
