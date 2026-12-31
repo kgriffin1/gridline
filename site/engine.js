@@ -103,15 +103,17 @@
   function solve(job, say = () => { }) {
     const { players, C, slots, locked, cand, current, opponents, fa = [], N = 10000, seed = 11 } = job;
     say('Simulating games');
-    const D = simulate(players, C, N, seed), tgt = X => { const T = opponents.map(o => sum(X, o, N)); if (T.length === 1) return T[0]; const m = T[0].slice(); for (const t of T) for (let s = 0; s < N; s++) if (t[s] < m[s]) m[s] = t[s]; return m; };
+    const D = job.sims ? job.sims[0] : simulate(players, C, N, seed), tgt = X => { const T = opponents.map(o => sum(X, o, N)); if (T.length === 1) return T[0]; const m = T[0].slice(); for (const t of T) for (let s = 0; s < N; s++) if (t[s] < m[s]) m[s] = t[s]; return m; };
     const T = tgt(D), S = sum(D, locked, N);
     say('Searching lineups'); const best = search(D, N, players, cand, slots, S, T);
-    const F = simulate(players, C, N, seed + 1000), TF = tgt(F), wp = ids => winp(sum(F, ids, N), TF);
+    const F = job.sims ? job.sims[1] : simulate(players, C, N, seed + 1000), TF = tgt(F), wp = ids => winp(sum(F, ids, N), TF);
     const full = [...locked, ...best.ids], res = { best: { ids: best.ids, p: wp(full) }, current: { ids: current, p: wp(current) }, tried: best.tried, empty: best.empty };
     if (res.current.p >= res.best.p && current.length >= full.length) res.best = { ids: current.filter(i => !locked.includes(i)), p: res.current.p, same: true };
     explain.C = C; const bench = () => cand.filter(i => !res.best.ids.includes(i)), look = () => explain(F, N, players, [...locked, ...res.best.ids], res.best.ids, bench(), slots, TF, opponents.length === 1 ? opponents[0] : []);
+    let kept = false; for (const ids of job.also || []) { const q = wp(ids); if (q > res.best.p) { res.best = { ids: ids.filter(i => !locked.includes(i)), p: q }; kept = true; } } // a lineup already known to do better is kept as it is
     // On fresh draws, a lower-average pick must beat the higher-average alternative by more than noise, or the higher average starts
-    for (let k = 0; k < 12; k++) { const w = look().filter(x => x.gain < .002).sort((x, y) => x.gain - y.gain)[0]; if (!w) break; res.best.ids = res.best.ids.map(i => i === w.id ? w.over : i); res.best.p = wp([...locked, ...res.best.ids]); res.best.same = res.best.ids.every(i => current.includes(i)) && locked.length + res.best.ids.length === current.length; }
+    for (let k = 0; k < 12 && !kept; k++) { const w = look().filter(x => x.gain < .002).sort((x, y) => x.gain - y.gain)[0]; if (!w) break; res.best.ids = res.best.ids.map(i => i === w.id ? w.over : i); res.best.p = wp([...locked, ...res.best.ids]); res.best.same = res.best.ids.every(i => current.includes(i)) && locked.length + res.best.ids.length === current.length; }
+    if (res.current.p > res.best.p && current.length >= full.length) res.best = { ids: current.filter(i => !locked.includes(i)), p: res.current.p, same: true }; // never worse than what is set now
     const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF; res.why = look();
     res.waivers = [];
     // A new player joins the best lineup directly, or together with one more change from the bench
@@ -129,6 +131,20 @@
       const p = wp([...locked, ...b.ids]), ids = b.ids; res.waivers.push({ id: f, p, gain: p - res.best.p, out: res.best.ids.filter(i => !ids.includes(i)), ids });
     });
     res.waivers.sort((a, b) => b.gain - a.gain); return res;
+  }
+  /* The opponent's best lineup: the one that beats me most often. That depends on my lineup and mine depends on his, so the two are worked out in turns until neither side wants to change.
+     Every comparison uses the same simulated weeks. job: as for solve, against his current lineup, with all his players in job.players; job.rival: {slots, locked, cand, current} for him.
+     first: solve(job). Switching him to his best lineup can then never raise my chance, whichever of my lineups is shown.
+     -> best: {ids, r} his lineup against my best one, and solve's answer to it; now: the same against my current lineup, or null if that's no different; cur: a better answer to his current lineup if one turned up */
+  function duel(job, first) {
+    const { players, C, N = 10000, seed = 11, rival, locked, current } = job, sims = [simulate(players, C, N, seed), simulate(players, C, N, seed + 1000)], F = sims[1], cur = rival.current, same = (a, b) => a.length === b.length && a.every(i => b.includes(i));
+    const chance = (a, b) => winp(sum(F, a, N), sum(F, b, N)), solve_ = (T, x) => solve({ ...job, sims, opponents: [T], ...x }), full = r => [...locked, ...r.best.ids];
+    const reply = me => { if (!rival.cand.length && !rival.slots.length) return cur; const r = solve({ players, C, N, sims, slots: rival.slots, locked: rival.locked, cand: rival.cand, current: cur, opponents: [me] }), t = [...rival.locked, ...r.best.ids]; return chance(me, cur) - chance(me, t) < (cur.length >= t.length ? TOL : 0) ? cur : t; }; // his current lineup stands unless changing it is worth something
+    let me = full(first), T = cur; for (let k = 0; k < 5; k++) { const t = reply(me), m = full(solve_(t, { fa: [] })), done = same(m, me); T = t; me = m; if (done) break; }
+    if (chance(me, T) > chance(me, cur)) T = cur;
+    const r = same(T, cur) ? first : solve_(T), set = current.length > 0 && !same(current, me) ? reply(current) : T; let better = null; if (!same(T, cur) && r.best.p > first.best.p) better = solve_(cur, { also: [full(r)] });
+    if (r.best.p > (better || first).best.p) return { best: { ids: cur, r: null }, now: null, cur: null };
+    return { best: { ids: T, r: same(T, cur) ? null : r }, now: same(set, T) ? null : { ids: set, r: same(set, cur) ? null : solve_(set) }, cur: better };
   }
   /* Why is a starter with a lower average than an eligible bench player still the pick? Split the change in
      z = mean(margin) / sd(margin) into average, own spread, ties to my lineup, and ties to the opponent. */
@@ -246,6 +262,6 @@
     const T = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], d = n - 1, se = Math.sqrt(W.reduce((s, g) => s + (g[0] - m * g[1]) ** 2, 0) * n / d) / N, e = (T[d - 1] || 1.96 + 2.372 / d + 2.8 / d / d) * se; return { m, lo: m - e, hi: m + e, p: m === 0 ? 1 : pval(m / se, d), wk };
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { rng, inGame, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, seat, place, tidy, moves, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, duel, seat, place, tidy, moves, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

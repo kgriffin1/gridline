@@ -77,6 +77,17 @@ console.log('ok');
   const b = E.solve({ ...base, slots: ['RB'], locked: [0, 2], cand: [], current: [0, 2], fa: [] }); assert(b.best.p === b.current.p && b.best.p > 0);
   const c = E.solve({ ...base, players: [...pl, mk('RB', 'F')], slots: ['RB'], locked: [0, 2], cand: [], current: [0, 2], fa: [6] }); assert(c.waivers.length === 1 && c.waivers[0].gain > .05); console.log('nothing left to decide ok'); }
 
+// 7b. the opponent's best lineup is the one that beats mine most often, checked against every lineup he could set, and it never raises my chance
+{ const mk = (pos, team, m, sd) => ({ name: pos + team + m, pos, team, opp: 'Z' + team, slot: 1, q: Array.from({ length: 101 }, (_, i) => Math.max(0, m + sd * Math.tan((Math.min(99, Math.max(1, i)) / 100 - .5) * 2.4))), mean: m, med: m }), N = 6000, slots = ['QB', 'WR', 'FLEX'];
+  const run = (mine, his, cur, now, lock = []) => { const pl = [...mine, ...his], n = mine.length, H = his.map((_, i) => i + n), locked = lock.map(i => i + n), job = { players: pl, C, N, slots, locked: [], cand: mine.map((_, i) => i), current: cur, opponents: [now.map(i => i + n)], fa: [], rival: { slots: slots.slice(lock.length), locked, cand: H.filter(i => !locked.includes(i)), current: now.map(i => i + n) } }, r = E.solve(job), d = E.duel(job, r), F = E.simulate(pl, C, N, 1011);
+    const p = (a, b) => { let w = 0; for (let s = 0; s < N; s++) { let x = 0; for (const i of a) x += F[i][s]; for (const i of b) x -= F[i][s]; w += x > 0 ? 1 : x === 0 ? .5 : 0; } return w / N; }, c = d.cur || r, b = d.best.r || c, nw = d.now ? d.now.ids : d.best.ids, all = [];
+    for (let m = 0; m < 1 << his.length; m++) { const S = H.filter((_, i) => m >> i & 1); if (S.length === 3 && S.filter(i => pl[i].pos === 'QB').length === 1 && locked.every(i => S.includes(i))) all.push(S); }
+    assert(b.best.p <= c.best.p + 1e-9, 'his best lineup never raises my best chance'); assert(p(cur, nw) <= p(cur, job.opponents[0]) + 1e-9, 'or my current one'); assert(Math.abs(b.best.p - p(b.best.ids, d.best.ids)) < 1e-6);
+    for (const [me, t] of [[b.best.ids, d.best.ids], [cur, nw]]) assert(p(me, t) - Math.min(...all.map(S => p(me, S))) < .0045, 'nothing he could set beats me clearly more often'); return d.best.ids.map(i => i - n).sort().join(); };
+  const big = [mk('QB', 'A', 24, 4), mk('WR', 'B', 20, 4), mk('WR', 'C', 19, 4), mk('RB', 'D', 12, 4)], few = [mk('QB', 'E', 14, 4), mk('WR', 'F', 9, 1), mk('WR', 'G', 9, 1), mk('RB', 'H', 8.6, 12)];
+  assert(run(big, few, [0, 1, 2], [0, 1, 2]).includes('3')); assert.strictEqual(run(big, few, [0, 1, 3], [0, 1, 3], [1]).includes('1'), true); // an underdog wants the wide range, though it averages less
+  assert.strictEqual(run(few, big, [0, 1, 2], [0, 1, 2]), '0,1,2'); run(few, big, [0, 1, 3], [0, 1, 3]); console.log('opponent\'s best lineup ok'); }
+
 // 8. games in progress
 { const f = E.inGame, L = { pts: 10, left: .5, m0: 12 }, Q = Array.from({ length: 101 }, (_, i) => 100 + i), avg = L => { let t = 0; for (let i = 0; i < 1000; i++) t += f(L, 24 * (i + .5) / 1000, (i + .5) / 1000); return t / 1000; };
   assert(Math.abs(f(L, 12, .5) - 16) < 1e-9 && Math.abs(f(L, 24, .99) - (16 + 12 * Math.SQRT1_2)) < 1e-9 && f(L, 0, .01) === 9.5); // half his forecast is left, 71% of its spread, and points don't come off the board
