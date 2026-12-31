@@ -1,0 +1,11 @@
+name: Probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
+        run: python pipeline/probe.py
