@@ -279,8 +279,9 @@ def test_health():
     assert [d[I[f"KC WR{n}"]][1] for n in range(2, 7)] == [1,2,3,4,5] and I["KC WR7"] not in d and not any(v[0] == "K" for v in d.values())      # receivers move up in the overall order; anyone off the chart has no number
     D["p"][I["GB RB1"]][3] = "Out"; D["p"][I["GB WR1"]][3] = "Questionable"; D["p"][I["GB TE1"]][3] = "IR"                                     # in the daily file
     st, why = H.status(D, [], [h("GB RB1","Out","","2026-12-31T22:00:00Z"), h("GB TE1","Injured Reserve",None,"2026-12-31T22:00:00Z"), h("GB WR1","Questionable",None,"2026-12-31T09:00:00Z")], [], find); assert I["GB RB1"] not in st and st[I["GB TE1"]][0] == "IR" and st[I["GB WR1"]][0] == "Questionable"      # cleared since; reserve lists wait for the next file; older than the file: ignored
-    L = lambda s: [dict(teams=[dict(status=s, players=[dict(player_name="GB WR1", team_abbr="GB", role="inactive"), dict(player_name="GB RB1", team_abbr="GB", role="bench")])])]
-    st, _ = H.status(D, [], [], L("confirmed"), find); assert st[I["GB WR1"]][0] == "Out" and I["GB RB1"] not in st; st, _ = H.status(D, [], [], L("expected"), find); assert st[I["GB WR1"]][0] == "Questionable"
+    D["p"][I["GB WR2"]][3] = "Questionable"; L = lambda s, at="2027-01-03T16:31:00Z": [dict(teams=[dict(status=s, team_abbr="GB", players=[dict(player_name="GB WR1", role="inactive", since=at), dict(player_name="GB RB1", role="bench", since=at), dict(player_name="GB WR2", role="starter", since=at)])])]; run = lambda x: H.status(D, [], [], x, find, {"GB":"2027-01-03T18:00Z"})[0]
+    st = run(L("confirmed")); assert st[I["GB WR1"]][0] == "Out" and st[I["GB RB1"]][0] == "Out" and I["GB WR2"] not in st; assert run(L("expected"))[I["GB WR1"]][0] == "Questionable" and run(L("confirmed", "2027-01-03T12:39:00Z"))[I["GB WR1"]][0] == "Questionable"      # marked hours before kickoff: often wrong
+    assert H.ids(D["p"], W)(dict(player_id="espn:900", player_name="Nobody")) == I["CIN RB1"]
 
 def test_freeze_and_scratch():
     d = tempfile.mkdtemp(); f = d+"/w.json"; s = {"CIN":dict(opp="IND",home=0,ko="2026-12-26T21:30Z",final=0),"IND":dict(opp="CIN",home=1,ko="2026-12-26T21:30Z",final=0),"SF":dict(opp="KC",home=0,ko="2026-12-27T21:25Z",final=0),"KC":dict(opp="SF",home=1,ko="2026-12-27T21:25Z",final=0)}

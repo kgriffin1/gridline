@@ -1,6 +1,7 @@
 """Who can play, and who is next in line.
 Once a day (the first run after 8 in the morning, Eastern) Sleeper's player file gives every injury status and depth chart. It is their documented source, and they ask for no more than one call a day.
 In between, PropLine's injury feed says what has changed since, and its lineups say who is inactive once teams file them, 90 minutes before kickoff.
+Only an "inactive" that appears in the last two hours counts. In Week 16 of 2026 all 19 of those sat out, but of the 29 marked hours earlier without an injury to match, 17 played, Daniel Jones and Trevor Lawrence among them: the feed never takes such a mark back.
 When someone ahead of him is ruled out, everyone below moves up one place, at every position. Tested on 225 absences of charted starters in 2025 and 2026, that order did best or tied for best against
 handing the spot to the missing man's own backup, ranking by recent targets or carries, and mixes of those. It moves the label only: a receiver who becomes WR1 doesn't inherit a WR1's targets (skill.py sizes that)."""
 import json, os
@@ -42,8 +43,8 @@ def ids(P, W):
 def code(s):
     s = (s or "").strip().lower(); return CODE.get(s, "IR" if s.startswith("injured reserve") else "")      # "" for a status we don't know: ignored
 
-def status(D, inj, hist, lineups, find):
-    """The daily file, brought up to date -> ({id: [status, body part]}, {id: why it differs from the daily file})"""
+def status(D, inj, hist, lineups, find, kos=None):
+    """The daily file, brought up to date -> ({id: [status, body part]}, {id: why it differs from the daily file}). kos: {team: kickoff}"""
     st = {i: [v[3], v[4]] for i, v in D["p"].items() if v[3]}; why, t0 = {}, stamp(D["at"])
     for x in sorted((x for x in hist or [] if stamp(x["changed_at"]) > t0), key=lambda x: x["changed_at"]):      # what changed since, in order, clearances included
         i, c = find(x), code(x.get("new_status")) if x.get("new_status") else None
@@ -63,8 +64,10 @@ def status(D, inj, hist, lineups, find):
                 i = find(x, t.get("team_abbr"))
                 if i is None: continue
                 if x.get("role") == "inactive":
+                    ko = (kos or {}).get(team(t.get("team_abbr") or ""))
+                    if not ko or not x.get("since") or stamp(x["since"]) < stamp(ko)-pd.Timedelta(hours=2): continue
                     if st.get(i, [""])[0] not in GONE: st[i] = ["Out", st.get(i, ["", ""])[1] or "Inactive"]; why[i] = "inactive"
-                elif st.get(i, [""])[0] in ("Questionable","Doubtful","Out"): del st[i]; why[i] = "active"
+                elif st.get(i, [""])[0] == "Questionable": del st[i]; why[i] = "active"
     return st, why
 
 def chart(D):

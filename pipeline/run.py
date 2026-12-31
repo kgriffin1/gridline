@@ -51,7 +51,7 @@ def main():
         q = [x for x in propline.rows(X)+books if sched.get(x["away"], {}).get("opp") == x["home"]]; log["exchange_lines"], log["sportsbook_lines"] = len(q)-len(books), len(books); log["players_by_stat"] = {s: len({key(x["player"]) for x in q if x["stat"] == s}) for s in sorted({x["stat"] for x in q})}
     cov = coverage(q, sched); DF = attempt("sleeper_players", lambda: health.daily(now), log); st = {}
     if DF:                                                # who is hurt and who moves up: Sleeper's file once a day, PropLine's news in between
-        nw = (attempt("propline_injuries", lambda: health.news(pk, log, [x["ko"] for x in sched.values()], now), log) if pk else None) or ([], [], []); st, why = health.status(DF, *nw, health.ids(DF["p"], W)); dc = health.depth(DF, st)
+        nw = (attempt("propline_injuries", lambda: health.news(pk, log, [x["ko"] for x in sched.values()], now), log) if pk else None) or ([], [], []); st, why = health.status(DF, *nw, health.ids(DF["p"], W), {t: x["ko"] for t, x in sched.items()}); dc = health.depth(DF, st)
         health.save(st, dc, now); log["injuries_changed_since_daily"] = {k: sum(v == k for v in why.values()) for k in sorted(set(why.values()))}; log["moved_up"] = sum(len(v) > 2 for v in dc.values())
     box = attempt("box_scores", lambda: S.box_scores(season), log); form = usage.form(box, season, week, model) if box is not None else None
     pr = from_props(q, R, sched, model, now, form, market, detail, trace); who = {str(int(i)): (n, p) for i, n, p in zip(W.sleeper_id, W.full_name, W.position) if pd.notna(i)}
