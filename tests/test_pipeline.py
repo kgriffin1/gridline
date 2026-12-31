@@ -1,0 +1,332 @@
+import os, sys, json, io, gzip, tempfile, shutil; sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pipeline"))
+import numpy as np
+import sources as S, ladders as L, project as P
+
+# made-up prices, (line, bid, ask)
+TD = [(1,.93,.95),(2,.76,.78),(3,.5,.52),(4,.25,.27),(5,.09,.12),(6,.02,.05)]
+YD = [(40,.9,.91),(50,.82,.84),(60,.73,.75),(70,.62,.64),(80,.52,.53),(90,.43,.45),(100,.34,.36),(120,.21,.23),(140,.12,.14),(160,.06,.08)]
+NM = {"Tampa Bay Buccaneers":"TB","Atlanta Falcons":"ATL","Carolina Panthers":"CAR","Pittsburgh Steelers":"PIT"}
+def book(who, st, L, seen="2026-12-27T19:59:40Z"):
+    """An exchange's quotes as PropLine sends them; a side nobody offers is left out"""
+    out = []
+    for n, b, a in L:
+        o = lambda nm, p, **k: dict(name=nm, description=who, point=n-.5, price=-110, price_decimal=round(1/p, 6) if p else None, last_seen_at=seen, **k)
+        out += [o("Over", 1, decided="won"), o("Under", 1, decided="lost")] if b == a == 1 else ([o("Over", a)] if a < 1 else [])+([o("Under", 1-b)] if b > 0 else [])
+    return dict(key=st, line_type="alternate", period=None, suspended_at=None, last_update="2026-12-27T20:00:00Z", outcomes=out)
+model = json.load(open(os.path.join(os.path.dirname(__file__), "..", "data", "model.json")))
+
+def test_weeks_for_league_tab():
+    import export, pandas as pd
+    d = tempfile.mkdtemp(); q = [10*i for i in range(101)]
+    pl = lambda i, n, pos, tm, keys, **k: dict(ko="2026-09-13T17:00Z", id=i, name=n, pos=pos, team=tm, opp="BBB" if tm=="AAA" else "AAA", q={x:q for x in keys}, m={x:9. for x in keys}, slot=1, **k)
+    for w in (1, 2):
+        json.dump(dict(season=2026, week=w, players=[pl("1","Al One","WR","AAA",["std","half","ppr"],stats=dict(rec=4.,fum=.02)), pl("2","Bo Two","WR","BBB",["half"] if w==2 else ["std","half","ppr"],**({} if w==2 else dict(stats=dict(rec=6.))))]), open(f"{d}/{w}.json","w"))
+    G = pd.DataFrame([dict(season=2026,week=w,game_type="REG",home_score=s) for w, s in ((1,20.),(2,17.))])
+    A = pd.DataFrame([dict(season=2026,week=w,key="alone",position="WR",team=t) for w in (1,2) for t in ("AAA","BBB")]); sn = pd.DataFrame([dict(week=1,player="Bo Two",offense_snaps=30)])
+    fs = [f"{d}/1.json", f"{d}/2.json"]; W = export.weeks(fs, A, sn, G, d+"/o.json")
+    assert W[1]["1"][3]==1 and W[1]["2"][3]==1 and W[2]["2"][3]==0                 # box score, snaps only, and a late scratch
+    assert W[2]["2"][4]==[6.,9.,12.]                                              # half-PPR-only forecast: his usual six catches
+    G.loc[1,"home_score"] = None; assert list(export.weeks(fs, A, sn, G, d+"/o.json"))==[1]      # an unfinished week waits
+    shutil.rmtree(d)
+
+def test_views_never_go_stale():
+    import export, views, pandas as pd
+    d, here = tempfile.mkdtemp(), os.getcwd(); q = [10*i for i in range(101)]; p = lambda i, n, tm: dict(id=i, name=n, pos="WR", team=tm, opp="BBB" if tm=="AAA" else "AAA", ko="2026-09-13T17:00Z", q={x:q for x in ("std","half","ppr")}, m=dict(std=7.,half=9.,ppr=11.), slot=1)
+    os.chdir(d)
+    try:
+        a, b = "2026-09-10T00:15Z", "2026-09-11T00:15Z"; views.write(views.path(2026, 1), {a:{"1":[5,2,6],"2":[8,2,6],"3":[9,2,6]}, b:{"1":[9,2,6],"3":[9.05,2,6]}})
+        json.dump(dict(season=2026, week=1, players=[p("1","Al One","AAA"), p("2","Bo Two","BBB"), p("3","Cy Three","BBB")]), open("w.json","w"))
+        A = pd.DataFrame([dict(season=2026,week=1,key=k,position="WR",team=t) for k, t in (("alone","AAA"),("cythree","BBB"))])
+        export.weeks(["w.json"], A, None, pd.DataFrame([dict(season=2026,week=1,game_type="REG",home_score=3.)]), "o.json"); v = json.load(open("o.json"))["vw"]["1"]
+        assert v[a]=={"1":[5,2,6],"2":[8,2,6]} and v[b]=={"1":[9,2,6],"2":[0,0,0]}      # kept once stored; ruled out in between; unchanged player left out
+    finally: os.chdir(here); shutil.rmtree(d)
+    assert views.windows(["2026-12-27T21:25Z","2026-12-27T18:00Z","2026-12-27T21:05Z"])==["2026-12-27T18:00Z","2026-12-27T21:05Z"]
+    assert views.short(dict(m=dict(p4=18.,p6=22.), q=dict(p4=q, p6=q)))[:2]==[18.,4.]
+
+def test_fit_reproduces_market():
+    u = (np.arange(200000)+.5)/200000
+    d = L.fit("pass_tds", [(n,(a+b)/2,1/(b-a+.01)) for n,a,b in TD]).ppf(u)
+    for n,a,b in TD: assert abs((d>=n).mean()-(a+b)/2)<.006, n
+    y = L.fit("rec_yds", [(n,(a+b)/2,1/(b-a+.01)) for n,a,b in YD]).ppf(u)
+    for n,a,b in YD: assert abs((y>=n-.5).mean()-(a+b)/2)<.006, n
+    assert 85<y.mean()<97 and np.quantile(y,.999)<330, (y.mean(), np.quantile(y,.999))
+    one = L.fit("rec_yds", [(48,.5,1)]).ppf(u); assert abs((one>=47.5).mean()-.5)<.01 and np.quantile(one,.99)<220
+
+def test_crossed_ladder_is_repaired():
+    s = L.monotone([(1,.5,1),(2,.55,1),(3,.2,1)]); assert all(a[1]>=b[1] for a,b in zip(s,s[1:]))
+
+def test_correlation_widens_and_keeps_means():
+    D = {"rec":L.fit("rec",[(3,.9,9),(5,.65,9),(7,.33,9),(9,.12,9)]),"rec_yds":L.fit("rec_yds",[(40,.85,9),(70,.52,9),(100,.24,9),(130,.09,9)]),"tds":L.fit("tds",[(1,.42,9),(2,.09,9)])}
+    a,_ = L.simulate("WR",D,model); m2 = json.loads(json.dumps(model)); m2["within"]["WR"]["R"] = np.eye(4).tolist(); b,_ = L.simulate("WR",D,m2)
+    assert abs(a["ppr"].mean()-b["ppr"].mean())<.15 and a["ppr"].std()>1.15*b["ppr"].std()
+
+def test_no_stat_is_left_at_zero():
+    """A back with rushing yards and touchdowns quoted, but no receiving lines."""
+    rush = [(30,.82),(50,.61),(70,.37),(100,.15)]; Q = [dict(away="TB",home="ATL",player="Brian Robinson",stat=s,n=n,p=p,w=9,bid=p-.01,ask=p+.01,book="Kalshi") for s, L_ in (("rush_yds",rush),("tds",[(1,.48),(2,.14)])) for n, p in L_]
+    class R:
+        def find(self, *a): return dict(name="Brian Robinson",pos="RB",team="ATL",sid="8154",act=True)
+    sc = {"ATL":dict(opp="TB",home=1,ko="x",final=0),"TB":dict(opp="ATL",home=0,ko="x",final=0)}; F = {("brianrobinson","RB"):dict(rec=1.2,rec_yds=9.,rush_yds=40.,ypc=7.5,tgt=1.5,car=9.,tds=.3)}
+    p, = P.from_props(Q, R(), sc, model, "", F); assert {"rush_yds","rec","rec_yds","tds","fum"} == set(p["stats"]) == set(p["med"]) and set(p["est"]) == {"rec","rec_yds"}
+    assert .8 < p["stats"]["rec"] < 1.8 and 5 < p["stats"]["rec_yds"]/p["stats"]["rec"] < 9 and p["m"]["ppr"]-p["m"]["std"] > .8 and 0 < p["stats"]["fum"] < .15
+    sc["ATL"].update(imp=27., oimp=17.); fav, = P.from_props(Q, R(), sc, model, "", F); sc["ATL"].update(imp=17., oimp=27.); dog, = P.from_props(Q, R(), sc, model, "", F)      # the Vegas total and spread matter, a little
+    assert .3 < abs(fav["stats"]["rec_yds"]-dog["stats"]["rec_yds"]) < 3; sc["ATL"].update(imp=None, oimp=None)
+    more, = P.from_props(Q, R(), sc, model, "", {("brianrobinson","RB"):dict(rec=4.,rec_yds=30.,rush_yds=40.,ypc=7.5,tgt=5.,car=9.,tds=.3)}); assert more["stats"]["rec"] > 2.5*p["stats"]["rec"]
+    q = [dict(away="TB",home="ATL",player="x",stat=s,n=n,p=p_,w=9,bid=p_,ask=p_,book="Kalshi") for s, n, p_ in (("pass_yds",200,.7),("pass_yds",250,.45),("pass_tds",1,.8),("pass_tds",2,.45),("rush_yds",20,.5),("tds",1,.2))]
+    R.find = lambda self, *a: dict(name="x",pos="QB",team="ATL",sid="1",act=True); b, = P.from_props(q, R(), sc, model, ""); s = b["stats"]
+    assert {"ints","fum"} < set(s) and abs(b["m"]["p4"]-(.04*s["pass_yds"]+4*s["pass_tds"]+.1*s["rush_yds"]+6*s["tds"]-s["ints"]-2*s["fum"])) < .05
+
+def test_interception_market():
+    D = {"pass_yds":L.fit("pass_yds",[(200,.7,9),(250,.45,9),(300,.2,9)]),"pass_tds":L.fit("pass_tds",[(1,.8,9),(2,.45,9)]),"rush_yds":L.fit("rush_yds",[(20,.5,9)]),"tds":L.fit("tds",[(1,.2,9)])}
+    x, y = L.simulate("QB",D,model); mv = y["move"]; full = lambda s: np.interp(np.arange(101), L.KNOTS, mv[s])[1:-1].mean(); assert abs(full("ints")-y["ints"][0]) < .06 and abs(full("fum")-y["fum"][0]) < .06
+    a, m = L.simulate("QB",D,model); E = dict(D, ints=L.fit("ints",[(1,.66,9),(2,.32,9),(3,.11,9)])); b, k = L.simulate("QB",E,model)
+    assert abs(k["ints"][0]-1.13) < .06 and k["ints"][1] == 1 and abs((a["p4"].mean()-b["p4"].mean())-(k["ints"][0]-m["ints"][0])) < .03
+
+def test_rescoring_for_a_league():
+    # a curve rescored from its parts must match simulating the league's own rules from scratch
+    D = {"rec_yds":L.fit("rec_yds",[(40,.75,9),(60,.52,9),(80,.32,9),(100,.17,9)]),"rec":L.fit("rec",[(3,.85,9),(5,.5,9),(7,.2,9)]),"tds":L.fit("tds",[(1,.4,9),(2,.08,9)]),"rush_yds":L.fit("rush_yds",[(5,.2,9)])}
+    import ladders; keep = {}; real = ladders.parts
+    def spy(p, X): keep.update(X=X, p=p); return real(p, X)
+    ladders.parts = spy
+    try: x, y = L.simulate("WR",D,model)
+    finally: ladders.parts = real
+    X, mv, bn = keep["X"], y["move"], y["bonus"]; w = dict(rec_yds=.05, c100=3, fum=1); true = np.quantile(keep["p"]+.05*X["rec_yds"]+3*((X["rec_yds"]>=100)&(X["rec_yds"]<200))+X["fum"], L.LEVELS)
+    mine = np.quantile(keep["p"], L.LEVELS)+sum(v*np.interp(np.arange(101), L.KNOTS, mv[s]) for s, v in w.items()); assert np.abs(mine-true)[3:-3].max() < 1 and np.abs(mine-true)[3:-3].mean() < .3 and abs(bn["c100"]-.17) < .03
+
+def test_expected_points():
+    import xfp, pandas as pd
+    m = json.load(open("data/xfp_model.json")); mk = lambda **k: dict({c: np.nan for c in xfp.COLS}, game_id="2026_01_AAA_BBB", week=1, season_type="REG", play_type="pass", two_point_attempt=0, down=1, ydstogo=10, qb_scramble=0, qb_kneel=0, sack=0, pass_attempt=0, rush_attempt=0, complete_pass=0, interception=0, pass_touchdown=0, rush_touchdown=0, **k)
+    thr = lambda y, a, who="w": dict(mk(yardline_100=y, air_yards=a, pass_location="left", receiver_player_id=who, passer_player_id="q"), pass_attempt=1); run = lambda y, **k: dict(mk(yardline_100=y, run_location="middle", rusher_player_id="r"), rush_attempt=1, play_type="run", **k)
+    P = pd.DataFrame([thr(60,2), thr(60,12), thr(60,35), thr(5,8), thr(60,2,"r"), run(1), run(50), dict(thr(60,2), two_point_attempt=1), dict(run(50), qb_kneel=1, play_type="qb_kneel", rusher_player_id="q"), dict(thr(60,5), receiver_player_id=np.nan)]); pos = dict(w="WR", r="RB", q="QB"); T, R = xfp.score(P, pos, m)
+    assert len(T) == 6 and len(R) == 3                    # the two-point try is left out, the throwaway counts for the passer only
+    c, y, t = (T[k].tolist() for k in ("xrec","xyds","xtd")); assert c[0] > c[1] > c[2] > .15 and .65 < c[0] < .85 and y[2] > y[1] > y[0] > 3 and t[3] > .25 > t[2] > t[0] and c[5] == 0
+    assert .4 < R.xtd.iloc[0] < .75 and R.xtd.iloc[1] < .02 and 3.5 < R.xyds.iloc[1] < 5.5 and R.xyds.iloc[0] < 1.01 and R.xyds.iloc[2] == -1
+    b = pd.DataFrame([{**{v: 0 for v in xfp.BOX.values()}, "passing_2pt_conversions":0, "rushing_2pt_conversions":0, "receiving_2pt_conversions":0, "player_id":i, "position":pos[i], "player_display_name":i, "team":"AAA", "season":2026, "season_type":"REG", "week":1, "receiving_yards":120 if i == "w" else 0} for i in pos]+[dict(player_id="z", position="WR", player_display_name="z", team="BBB", season=2026, season_type="REG", week=1, receiving_yards=0)])
+    rows, wk = xfp.table(P, b.fillna(0), pd.DataFrame(dict(gsis_id=["w","r"], sleeper_id=[11,12])), 2026, m, least=0); r = {x["n"]: x for x in rows}; assert wk == [1] and r["w"]["id"] == "11" and r["w"]["tgt"] == 4 and r["w"]["a"]["c100"] == 1 and r["q"]["att"] == 6 and abs(r["q"]["x"]["py"]-(r["w"]["x"]["ry"]+r["r"]["x"]["ry"])) < .02
+    assert xfp.table(P.assign(game_id="2026_01_CCC_DDD"), b.fillna(0), pd.DataFrame(dict(gsis_id=[], sleeper_id=[])), 2026, m)[0] == []      # a game missing from the box scores is left out
+
+def test_rest_of_season_sees_no_future():
+    import ros, pandas as pd
+    rng = np.random.default_rng(3); L = []
+    for i, pos in enumerate(["QB","RB","WR","TE"]*3):
+        for w in range(1, 13):
+            d = dict(player_id=f"p{i}", pos=pos, team="AB"[i%2], week=w, season=2026, age=25., exp=3., dr=40., snap=.7, imp=23., tgt=8, car=6, att=30 if pos == "QB" else 0, ay=60)
+            for k in ros.STATS: v = {"rec":5,"ry":60,"rt":.5,"uy":30,"ut":.3,"py":240,"pt":1.6,"int":.8,"fl":.1}[k]*(k in ros.OF[pos]); d[k], d["x"+k] = v*rng.uniform(.5, 1.5), v
+            L.append(d)
+    D = pd.DataFrame(L); prev = ros.last_year(D); m = json.load(open("data/ros_model.json")); a = ros.features(D, 6, prev); E = D.copy(); late = E.week > 6; E.loc[late, ros.STATS+["x"+k for k in ros.STATS]+["snap","imp","tgt","car"]] *= 9
+    pd.testing.assert_frame_equal(a, ros.features(E, 6, prev)); p = ros.predict(a, m); assert set(p) == set(a.index) and all(set(v) == set(ros.OF[a.pos[i]]) and min(v.values()) >= 0 for i, v in p.items())
+    pts = {i: sum(v[k]*ros.PPR[k] for k in v) for i, v in p.items()}; assert all(4 < x < 30 for x in pts.values())
+    A = ros.features(D, 6, prev, everyone=True); q = ros.predict_all(A, m); assert set(a.index) <= set(q) and set(m["z"]) == {"QB","RB","WR","TE"} and all(min(v.values()) >= 0 for v in q.values())
+    assert all(set(w) <= set(ros.names(pos)) for pos, M in m["w"].items() for _, w in M.values())
+
+def test_exchange_through_propline():
+    import propline as Q
+    ev = lambda *m, **k: [dict(dict(away_team="Tampa Bay Buccaneers", home_team="Atlanta Falcons", live=False, commence_time="2026-12-27T21:00:00Z", bookmakers=[dict(key="kalshi", markets=list(m))]), **k)]
+    X = Q.exchange(ev(book("Al One Jr.","player_reception_yds",YD), book("Bo Two","player_pass_yds",[(125,.2,.93),(150,.49,.88),(300,.04,.06)]), book("Atlanta Falcons D/ST","player_anytime_td",[(1,.1,.12)])), NM); assert set(X) == {("ATL","alone"),("ATL","botwo")} and [(n, b, a) for n, b, a in X["ATL","alone"][2]["rec_yds"]] == YD
+    q = Q.rows(X); assert {x["player"] for x in q} == {"Al One Jr."} and len(q) == len(YD) and abs(q[0]["p"]-.905) < 1e-9 and (q[0]["away"], q[0]["home"], q[0]["book"]) == ("TB","ATL","Kalshi")      # nothing tight near the middle: dropped
+    two = dict(key="player_2plus_td", outcomes=[dict(name="Yes", description="Al One", point=None, price=900, price_decimal=10.)]); t = Q.rows(Q.exchange(ev(two), NM)); assert [(x["n"], round(x["p"], 4)) for x in t] == [(2,.0875)]      # an asking price only
+    L = Q.exchange(ev(book("Al One","player_receptions",[(2,1,1),(3,0,.05),(4,.6,1)])), NM)["ATL","alone"][2]["rec"]; assert L == [(2,1.,1.),(3,0.,.05),(4,.6,1.)]
+    assert Q.exchange(ev(book("Al One","player_receptions",[(3,.4,.42)], seen="2026-12-27T19:55:00Z")), NM) == {}                       # pulled five minutes ago
+    assert Q.started(ev()[0], "2026-12-27T21:00Z") and not Q.started(ev()[0], "2026-12-27T20:59Z") and Q.started(dict(live=True), "")
+
+def test_projected_from_sleeper():
+    import projected as J; from common import team
+    sc = {"ATL":dict(opp="TB",home=1,ko="2026-12-27T18:00Z",final=0),"TB":dict(opp="ATL",home=0,ko="2026-12-27T18:00Z",final=0)}; x = lambda i, p, t, **st: dict(player_id=i, team=t, player=dict(first_name="A", last_name=f"B{i}", position=p), stats=st)
+    R = [x("1","QB","ATL",pass_yd=230,pass_td=1.4,pass_int=.7,rush_yd=20,rush_td=.2,fum_lost=.2), x("2","RB","ATL",rush_yd=30,rush_td=.2,rec=1.5,rec_yd=11,rec_td=.05), x("3","WR","TB",rec=2.5,rec_yd=30,rec_td=.2), x("4","TE","TB",rec=1.5,rec_yd=15,rec_td=.1), x("5","WR","TB",rec=.2,rec_yd=2), x("6","WR","KC",rec=5,rec_yd=60), x("7","K","TB",fga=2), x("8","K","TB",fga=.1), x("TB","DEF","TB",pts_std=6)]
+    P_, K_ = J.forecast(R, sc, team, P.base, {"2":("Real Name","RB")}, model, "now"); d = {p["id"]: p for p in P_}; assert set(d) == {"1","2","3","4"} and [(k["id"], k["pos"]) for k in K_] == [("7","K"),("TB","DST")] and d["2"]["name"] == "Real Name"      # too few points, not playing, or the second kicker
+    for r_ in R[:4]: m = d[r_["player_id"]]["m"]; assert abs(m.get("half", m.get("p4"))-J.points(r_["stats"])) < .35, (r_, m)                    # Sleeper's own average
+    assert d["1"]["src"] == "proj" and abs(d["1"]["stats"]["pass_yds"]-230) < 4 and d["2"]["q"]["half"][0] <= 0 < d["2"]["q"]["half"][90] and d["1"]["m"]["p6"]-d["1"]["m"]["p4"] > 2.5 and set(d["3"]["mv"]) >= {"rec_yds","tds"}
+
+def test_propline():
+    import propline as Q, urllib.error
+    N = {"Tampa Bay Buccaneers":"TB","Atlanta Falcons":"ATL"}; o = lambda nm, pr, pt, who="Brian Robinson Jr.", **k: dict(name=nm, description=who, price=pr, point=pt, **k)
+    m = lambda key, outs, **k: dict(key=key, line_type="main", period=None, suspended_at=None, outcomes=outs, **k); bk = lambda key, *ms: dict(key=key, title=key, markets=list(ms))
+    ev = dict(id="1", away_team="Tampa Bay Buccaneers", home_team="Atlanta Falcons", live=False, bookmakers=[
+        bk("draftkings", m("player_receptions",[o("Over",-120,1.5),o("Under",-110,1.5)]), m("player_receptions",[o("Over",380,3.5)]), m("player_rush_yds",[o("Over",-115,59.5),o("Under",-115,59.5)])),
+        bk("fanduel", m("player_receptions",[o("Over",-130,1.5),o("Under",100,1.5)]), dict(m("player_rush_yds",[o("Over",300,100)]), line_type="milestone"), m("player_reception_yds",[o("Over",-110,9.5)])),
+        bk("betmgm", dict(m("player_receptions",[o("Over",-500,.5),o("Under",350,.5)]), period="1h"), m("player_pass_interceptions",[o("Over",-105,.5,"Daniel Jones"),o("Under",-125,.5,"Daniel Jones")])),
+        bk("prizepicks", m("player_receptions",[o("Over",-119,4.5),o("Under",-119,4.5)]))])
+    q = {(x["player"][:5],x["stat"],x["n"]): x for x in Q.quotes([ev], N)}
+    a = q["Brian","rec",2]; assert a["books"] == 2 and .5 < a["p"] < .56 and (a["away"],a["home"]) == ("TB","ATL")
+    assert abs(q["Brian","rush_yds",60]["p"]-.5) < 1e-9 and q["Danie","ints",1]["books"] == 1
+    assert set(k[1:] for k in q) == {("rec",2),("rush_yds",60),("ints",1)}      # no first-half line, pick'em line or one-sided-only book
+    assert Q.quotes([dict(ev, live=True)], N) == []
+    f = lambda a, b: Q.quotes([dict(ev, bookmakers=[bk("underdog", m("player_fumbles_lost",[o("Over",a,.5),o("Under",b,.5)]), m("player_receptions",[o("Over",-112,1.5),o("Under",-112,1.5)]))])], N)
+    assert [(x["stat"],x["n"]) for x in f(900,-1800)] == [("fum",1)] and f(-112,-112) == []
+    e2 = dict(ev, bookmakers=[bk("draftkings", m("player_fumbles_lost",[o("Yes",800,None),o("No",-1600,None)]), m("player_anytime_td",[o("Yes",110,None),o("No",-140,None)]), m("player_2plus_td",[o("Yes",600,None)])), bk("fanduel", m("player_anytime_td",[o("Yes",110,None),o("No",-140,None)]), m("player_2plus_td",[o("Yes",450,None)]))])
+    z = {(x["stat"],x["n"]): x for x in Q.quotes([e2], N)}; assert set(z) == {("fum",1),("tds",1),("tds",2)} and .03 < z["fum",1]["p"] < .1 and z["tds",1]["books"] == 2 and .4 < z["tds",1]["p"] < .47 and z["tds",2]["p"] < 1/7
+    class R:
+        def find(self, *a): return dict(name="Brian Robinson",pos="RB",team="ATL",sid="8154",act=True)
+    K = [dict(away="TB",home="ATL",player="Brian Robinson",stat="rush_yds",n=n,p=p,w=30,bid=p-.01,ask=p+.01,book="Kalshi") for n, p in ((40,.73),(60,.52),(80,.3))]
+    r, = P.from_props(K+[x for x in q.values() if x["stat"] != "ints"], R(), {"ATL":dict(opp="TB",home=1,ko="x",final=0)}, model, "")
+    assert r["books"] == {"rec":2,"rush_yds":1} and all(len(x) == 3 and x[0] == "rush_yds" for x in r["props"]) and r["book"] == "Kalshi+Sportsbooks" and "rec" not in r["est"] and 1.4 < r["stats"]["rec"] < 2.1
+    old, log = Q.urllib.request.urlopen, {}                # a refused key must never show up in what gets logged
+    def no(*a, **k): raise urllib.error.HTTPError("https://api.prop-line.com/x?SECRET", 401, "SECRET", {}, None)
+    Q.urllib.request.urlopen = no
+    try: Q.fetch("SECRET", log); assert False
+    except RuntimeError as e: assert "SECRET" not in str(e) and "401" in str(e)
+    finally: Q.urllib.request.urlopen = old
+
+def test_blend_moves_the_whole_curve():
+    K = [(40,.8,50),(50,.65,50),(60,.5,50),(70,.35,50),(80,.2,50)]; b = L.blend(K, [(63,.55,1)]); p = dict((n, q) for n, q, _ in b)      # books: 55% over 62.5, Kalshi about 45%
+    assert [n for n, _, _ in b] == [40,50,60,70,80] and all(p[n] > q for n, q, _ in K) and all(x > y for x, y in zip(list(p.values()), list(p.values())[1:]))
+    own = np.interp(63,[60,70],[0,np.log(.35/.65)]); hit = np.interp(63,[60,70],[np.log(p[60]/(1-p[60])),np.log(p[70]/(1-p[70]))]); assert abs((hit-own)-L.BOOKS*(np.log(.55/.45)-own)) < 1e-6
+    half = dict((n, q) for n, q, _ in L.blend(K, [(63,.55,.5)])); assert .5 < half[60] < p[60]      # fewer books, smaller move
+    assert L.blend(K, []) == K and L.blend([], [(63,.55,1)]) == [(63,.55,L.FULL)] and len(L.blend(K, [(130,.02,1)])) == 6
+
+def test_live():
+    import live as V
+    u = (np.arange(4000)+.5)/4000; y = V.Ladder("rec_yds",[(10,1,1),(20,.99,1),(30,.55,.57),(40,.2,.22),(50,.05,.07)]); x = y.ppf(u); assert y.ok and x.min() >= 20 and abs((x>=29.5).mean()-.56) < .01 and abs((x>=39.5).mean()-.21) < .01 and 28 < x.mean() < 34
+    c = V.Ladder("rec",[(1,1,1),(2,1,1),(3,.6,.62),(4,.2,.22)]).ppf(u); assert c.min() == 2 and abs((c>=3).mean()-.61) < .01 and abs((c>=4).mean()-.21) < .01
+    assert not V.Ladder("rec_yds",[(5,0,1),(10,0,1),(40,.01,.03)]).ok and V.Ladder("rec_yds",[(5,0,.06),(10,0,.05),(40,.01,.03)]).ok      # a gap is refused, but asking prices can close it
+    late = [(30,.99,1),(40,.99,1),(50,.99,1)]+[(n,0,.01) for n in range(60,170,10)]; assert V.trim(late) == [(50,.99,1,.999),(60,0,.01,.001)] and V.trim([(5,0,1),(10,0,0),(20,.02,1),(30,0,.2),(40,0,.01)]) == [(30,0,.2,.01)]
+    y = V.Ladder("rec_yds",late); x = y.ppf(u); assert y.ok and x.min() >= 50 and x.max() < 75 and x.std() < 3.5 and V.Ladder("tds",[(1,1,1),(2,0,.01),(3,0,.01)]).ppf(u).mean() < 1.01      # 50-odd yards with the game nearly over: no density out past 100
+    w = V.Ladder("rec_yds",[(50,.87,1),(60,.84,.99),(70,.55,.81),(80,.36,.6),(90,.09,.58),(140,.01,.03)]); x = w.ppf(u); assert all((x>=n-.5).mean() > b-.01 for n, b in ((60,.84),(70,.55),(80,.36),(90,.09)))      # wide quotes: never below a bid
+    assert not V.Ladder("pass_yds",[(150,1,1),(175,1,1)]).ok                               # all settled: nothing left to read
+    raw = [dict(away_team="Carolina Panthers", home_team="Pittsburgh Steelers", live=True, bookmakers=[dict(key="kalshi", markets=[book("Al One","player_reception_yds",[(20,1,1),(30,.5,.52),(40,.2,.21),(60,.04,.05)]), book("Al One","player_receptions",[(2,.98,.99),(3,.55,.57),(4,.2,.22)]), book("Al One","player_anytime_td",[(1,.1,.12)])])])]
+    p = dict(id="1",name="Al One",pos="WR",team="CAR",opp="PIT",home=0,ko="2026-12-27T18:00Z",final=0,stats=dict(rec=5.,rec_yds=60.,rush_yds=.5,tds=.4,fum=.02)); r = V.build(raw,[p,dict(p,id="2",name="Bo Two"),dict(p,id="3",ko="2026-12-27T21:00Z")],model,"2026-12-27T20:00Z")
+    assert set(r) == {"1"} and r["1"]["by"] == ["rec","rec_yds","tds"] and 28 < r["1"]["s"]["rec_yds"] < 36 and 4.5 < r["1"]["m"]["half"] < 6 and len(r["1"]["q"]["ppr"]) == 101
+    l = r["1"]["l"]; assert {k: (v[0], [x[0] for x in v[1]]) for k, v in l.items()} == {"rec_yds":(20,[30,40,60]),"rec":(0,[2,3,4]),"tds":(0,[1])}; c = dict(l["rec_yds"][1]); assert .5 <= c[30] <= .52 and .2 <= c[40] <= .21 and all(len(x) == 2 for _, L_ in l.values() for x in L_)      # chances only: the file is public
+    k = {"A":"2026-12-27T18:00Z","B":"2026-12-28T01:20Z"}; assert V.plan(k,set(),"2026-12-27T19:00Z","2026-12-27T18:30Z") == (True,False,"live") and V.plan(k,{"A"},"2026-12-27T21:30Z","2026-12-27T20:30Z") == (False,True,"hourly")
+    assert V.plan(k,{"A"},"2026-12-28T00:30Z","2026-12-28T00:00Z") == (False,False,"live") and V.plan(k,{"A"},"2026-12-28T01:10Z","2026-12-28T00:45Z") == (False,True,"live") and V.plan(k,{"A","B"},"2026-12-29T12:00Z",None) == (False,True,"hourly")
+
+def test_low_and_bunched_lines():
+    u = (np.arange(4000)+.5)/4000
+    assert L.fit("rec_yds",[(10,.5,9),(11,.499,9)]).ppf(u).mean() < 17                   # two books a yard apart; players at this level really average 15
+    y = L.fit("rush_yds",[(58,.56,20),(63,.51,40),(66,.5,48),(69,.42,20)]).ppf(u); assert y.mean() < 1.25*np.median(y)      # ten books around one number
+    K = lambda st, n, p: dict(away="TB",home="ATL",player="x",stat=st,n=n,p=p,w=30,bid=p,ask=p,book="Kalshi")
+    class R:
+        def find(self, *a): return dict(name="x",pos="RB",team="ATL",sid="1",act=True)
+    Q = [K("rush_yds",30,.6),K("rush_yds",50,.3),K("rec",1,.45),K("rec_yds",1,.44)]; sc = {"ATL":dict(opp="TB",home=1,ko="x",final=0)}
+    p, = P.from_props(Q, R(), sc, model, ""); s = p["stats"]
+    assert abs(s["rec_yds"]/s["rec"]-7.5) < .5 and "rec_yds" in p["est"] and p["med"]["rec_yds"] == 0
+    Q.append(dict(K("fum",1,.05),books=2,book="Sportsbooks")); p, = P.from_props(Q, R(), sc, model, "", None); assert abs(p["stats"]["fum"]-.05) < .01 and p["books"]["fum"] == 2
+
+def test_career_fumbles():
+    import usage, pandas as pd
+    u = model["usage"]; lg = lambda p: u["fum"]["league"][p][0]*u["fum"]["league"][p][1]
+    assert abs(usage.fumble_rate("RB",0,0,u)-lg("RB")) < 1e-9 and usage.fumble_rate("RB",100,0,u) > .88*lg("RB") and usage.fumble_rate("RB",2000,40,u) > 1.5*lg("RB") > usage.fumble_rate("RB",2000,4,u)
+    row = dict(player_id="new",player_display_name="New Back",position="RB",season=2026,season_type="REG",attempts=0,carries=20,receptions=5,receiving_yards=30,rushing_yards=80,rushing_fumbles=1,receiving_fumbles=0,sack_fumbles=0)
+    f = usage.form(pd.DataFrame([dict(row,week=w) for w in range(1,9)]), 2026, 5, model)["newback","RB"]; assert f["fum_n"] == 100 and abs(f["fum"]-usage.fumble_rate("RB",100,4,u)) < 1e-9      # weeks 5+ are not seen
+
+def test_book_weights():
+    import propline as Q
+    o = lambda nm, pr: dict(name=nm, description="Z", price=pr, point=4.5); bk = lambda k, a, b: dict(key=k, markets=[dict(key="player_receptions", line_type="main", outcomes=[o("Over",a), o("Under",b)])])
+    f = lambda *B: Q.quotes([dict(away_team="A", home_team="B", bookmakers=list(B))], {"A":"TB","B":"ATL"})[0]
+    x = f(bk("draftkings",-110,-110), bk("bovada",-140,110)); assert .5 < x["p"] < .505 and x["books"] == 2                     # 36% against 2%
+    y = f(bk("betrivers",-140,110), bk("ballybet",-140,110), bk("betparx",-140,110)); assert y["books"] == 1 and y["w"] < 1.5      # one set of odds under three names
+    assert abs(f(bk("draftkings",-110,-110), bk("fanduel",-110,-110), bk("betmgm",-110,-110), bk("bovada",250,-320))["p"]-.5) < 1e-6      # a stale outlier is dropped
+    assert f(bk("draftkings",-110,-110), bk("fanduel",-110,-110), bk("betmgm",-110,-110))["w"] == 1
+
+def test_season_window_and_commits():
+    import run, state, pandas as pd
+    T = lambda s: pd.Timestamp(s, tz="UTC"); g = pd.DataFrame(dict(season=[2026,2026,2026,2027], week=[1,17,18,1])); ko = pd.Series([T("2026-09-10 00:20"),T("2027-01-04 01:20"),T("2027-01-10 21:25"),T("2027-09-09 00:20")]); f = lambda s: run.in_season(g, ko, T(s))
+    assert f("2026-08-20") is None and f("2026-09-04") == (2026,1) and f("2027-01-05 05:01") == (2026,18) and f("2027-01-12") == (2026,18) and f("2027-01-14") is None and f("2027-06-01") is None and f("2027-09-03") == (2027,1)
+    here, tmp = os.getcwd(), tempfile.mkdtemp(); sc = {"ATL":dict(ko="2026-12-27T18:00Z"),"KC":dict(ko="2026-12-27T21:25Z")}
+    try:
+        os.chdir(tmp); w = lambda p, d: (os.makedirs(os.path.dirname(p), exist_ok=True), json.dump(d, open(p,"w"))); r = lambda p: json.load(open(p))
+        PJ, PB, ST = "data/projections/2026-16.json", "data/views/2026-16.json", "site/data/status.json"; pl = lambda v, *ids: dict(v=v, players=[dict(id=i, ko="2026-12-25T18:00Z") for i in ids])
+        w(ST,{"at":"2026-12-27T08:00Z"}); w(PJ,pl("committed","a","b")); w(PB,{"v":"pub committed"}); assert state.load(2026,16,sc,"2026-12-27T09:41Z") is False
+        w(PJ,pl("17:41","a","b")); w(PB,{"v":"pub 17:41"}); w(ST,{"at":"2026-12-27T17:41Z"}); state.save(2026,16,"2026-12-27T17:41Z")
+        fresh = lambda: (w(PJ,pl("committed","a","b")), w(PB,{"v":"pub committed"}), w(ST,{"at":"2026-12-27T08:00Z"}))
+        fresh(); assert state.load(2026,16,sc,"2026-12-27T18:41Z") is True and r(PJ)["v"] == "17:41" and r(PB)["v"] == "pub 17:41"      # the 1 PM games lock with the 12:41 odds, and same-named files stay apart
+        w(PJ,pl("bad","a")); w(ST,{"at":"2026-12-27T17:41Z"}); state.save(2026,16,"2026-12-27T17:41Z"); fresh(); state.load(2026,16,sc,"2026-12-27T18:41Z"); assert r(PJ)["v"] == "committed"      # state that lost a locked player is refused
+        w(ST,{"at":"2026-12-27T18:41Z"}); w(PJ,pl("newer commit","a","b")); assert state.load(2026,16,sc,"2026-12-27T19:41Z") is False and r(PJ)["v"] == "newer commit"
+        assert state.load(2026,16,sc,"2026-12-28T15:41Z") is True
+    finally: os.chdir(here); shutil.rmtree(tmp)
+
+def test_sleeper_feed():
+    import export, pandas as pd; from common import key
+    rows = [dict(player_id=str(i), player=dict(position="RB", injury_status="Out" if i < 30 else None, injury_body_part="Knee"), stats=dict(rec=4, rec_yd=30, rush_yd=50, rush_td=.5, fum_lost=.1)) for i in range(1200)]+[dict(player_id="DET", player=dict(position="DEF", injury_status="Out"), stats=None)]
+    d = tempfile.mkdtemp(); S.sleeper_status(f"{d}/s.json", 2026, 17, rows); j = json.load(open(f"{d}/s.json")); assert len(j["st"]) == 30 and j["st"]["3"] == ["Out", "Knee"] and j["at"].endswith("Z")
+    P = S.sleeper_points(rows); assert abs(P["7"]-(2+3+5+3-.2)) < 1e-9 and "DET" not in P
+    json.dump(dict(season=2026, week=3, players=[dict(id="7", name="Some Back", pos="RB"), dict(id="n:x", name="No Id", pos="WR")]), open(f"{d}/2026-03.json", "w")); A = pd.DataFrame([dict(season=2026, week=3, key=key("Some Back"), position="RB", half=20.)]); calls = []
+    get = lambda s, w: calls.append(w) or rows; f = f"{d}/m/2026.json"; done = dict(season=2026, wk={"3": {}})
+    assert export.misses(f, [f"{d}/2026-03.json"], dict(season=2026, wk={}), A, get) == {} and not calls                                                          # not over yet
+    assert export.misses(f, [f"{d}/2026-03.json"], done, A, get) == {"3": 1} and export.misses(f, [f"{d}/2026-03.json"], done, A, get) == {"3": 1} and calls == [3] and json.load(open(f))["3"]["7"] == 7.2      # asked for once
+
+def test_quarterbacks_faced():
+    import kdst, pandas as pd
+    B = pd.DataFrame([dict(season=2026, week=w, season_type="REG", player_id="g1", attempts=30, sacks_suffered=5, passing_interceptions=1) for w in (1, 2)]); S_, before = kdst.passers(B)
+    assert before[2026, 1, "g1"] == kdst.passer() and before[2026, 2, "g1"]["qsk"] > kdst.passer()["qsk"] and abs(S_["g1"][0]-(35*kdst.FADE+35)) < 1e-9 and kdst.passers(B[B.week == 2], kdst.passers(B[B.week == 1])[0])[0] == S_      # only earlier games count, and the sums can be carried over
+    W = pd.DataFrame(dict(sleeper_id=[1., 2., None], gsis_id=["g1", "g2", "g3"])); P = [dict(id="1", pos="QB", team="KC", m=dict(p4=18.)), dict(id="2", pos="QB", team="KC", m=dict(p4=4.))]
+    assert kdst.faced(S_, P, W)["KC"] == kdst.passer(S_["g1"]) and kdst.faced(S_, P, W, {"1"})["KC"] == kdst.passer()                                 # ruled out: the backup, who has no record
+    M = kdst.load(); x = dict(imp=22, oimp=22, home=0, dome=0, wind=5, **{a+c: M.m["DST"]["avg"][c] for a in ("d_","o_") for c in kdst.FORM["DST"]}); sacks = lambda q: M.predict("DST", {**x, **q})[0]
+    assert sacks(dict(qsk=.11)) > sacks(dict(qsk=.04))+.3
+
+def test_depth_charts():
+    chi = {"QB":["1","2"],"RB":["6790","6918"],"TE":["9"],"WR2":["11620","13079"],"WR1":["12519"],"WR3":["3634","13411"],"LB":["5"]}      # the Bears on 30 December 2026
+    s = S.spots(chi); assert [s[i] for i in ("12519","11620","3634","13079","13411")] == [["WR",n] for n in (1,2,3,4,5)] and s["6918"] == ["RB",2] and "5" not in s
+    d = tempfile.mkdtemp(); f = f"{d}/d.json"; S.depth_charts(f, lambda t: chi); old = open(f).read(); assert json.loads(old)["dc"]["12519"] == ["WR",1]
+    try: S.depth_charts(f, lambda t: {} if t == "KC" else chi); raise SystemExit("should have failed")
+    except AssertionError: assert open(f).read() == old                                                                                       # one bad answer: the last charts stay
+
+def test_freeze_and_scratch():
+    d = tempfile.mkdtemp(); f = d+"/w.json"; s = {"CIN":dict(opp="IND",home=0,ko="2026-12-26T21:30Z",final=0),"IND":dict(opp="CIN",home=1,ko="2026-12-26T21:30Z",final=0),"SF":dict(opp="KC",home=0,ko="2026-12-27T21:25Z",final=0),"KC":dict(opp="SF",home=1,ko="2026-12-27T21:25Z",final=0)}
+    row = lambda i,t,m,src="props",at="2026-12-26T12:00Z": dict(id=i,name=i,pos="WR",team=t,ko=s[t]["ko"],src=src,asof=at,q={},m={"half":m})
+    P.merge(f,2026,16,[row("a","CIN",10),row("b","SF",11),row("c","KC",9)],s,"2026-12-26T12:00Z",live=True)
+    P.merge(f,2026,16,[row("a","CIN",99,at="2026-12-26T22:00Z"),row("b","SF",12,at="2026-12-26T22:00Z")],s,"2026-12-26T22:00Z",live=True)
+    r = {p["id"]:p["m"]["half"] for p in json.load(open(f))["players"]}; assert r=={"a":10,"b":12}
+    P.merge(f,2026,16,[row("b","SF",4,"proj","2026-12-26T23:00Z")],s,"2026-12-26T23:00Z",live=True); assert [p["m"]["half"] for p in json.load(open(f))["players"] if p["id"]=="b"]==[12]      # odds feed down: keep the line
+    P.merge(f,2026,16,[row("b","SF",4,"proj","2026-12-26T23:00Z")],s,"2026-12-26T23:00Z",live=True,covered={"SF"}); assert [p["m"]["half"] for p in json.load(open(f))["players"] if p["id"]=="b"]==[4]; shutil.rmtree(d)
+
+def test_no_line_outside_its_market():
+    rng = np.random.default_rng(3); n = 5000
+    def ok(x, q, yards):
+        l = L.uncross(q); y = L.inside(x, l, yards, rng.random(n)); share = [(y >= (a[0]-.5 if yards else a[0])).mean() for a in l]
+        for i, c in enumerate(share): assert max(z[1] for z in l[i:])-1e-9 <= c <= min(z[2] for z in l[:i+1])+1e-9
+        assert len(y) == n and (yards or (y == y.round()).all()); return y
+    for _ in range(150):                                  # random curves against random markets, nothing to do with each other: wide, tight, one-sided, settled, crossed
+        yards = rng.random() < .5; x = rng.gamma(2, 30, n) if yards else rng.poisson(rng.uniform(.2, 5), n).astype(float); t = np.sort(rng.choice(np.arange(10, 200, 5) if yards else np.arange(1, 10), rng.integers(1, 8), replace=False))
+        p = np.sort(rng.random(len(t)))[::-1]; b = np.round(np.clip(p-rng.random(len(t))*.2, 0, 1), 2); a = np.round(np.clip(p+rng.random(len(t))*.2, 0, 1), 2); ok(x, [(int(i), float(j), float(k)) for i, j, k in zip(t, b, a)], yards)
+    x = rng.gamma(2, 30, n); q = [(int(k), float((x>=k-.5).mean()//.01/100), float((x>=k-.5).mean()//.01/100+.01)) for k in (20,40,80,120)]; assert (ok(x, q, True) == x).all()      # already inside: untouched
+    y = ok(x, [(40,.9,.92)], True); assert (np.argsort(y, kind="stable") == np.argsort(x, kind="stable")).all()                    # order kept
+    assert ok(np.zeros(n), [(1,1,1),(2,.3,.31)], False).mean() > 1.29 and L.uncross([(50,.3,.35),(60,.4,.42),(70,.38,.41),(80,0,1)]) == [(60,.4,.42),(70,.38,.41)]      # settled lines, and the odd one out goes
+    D = {"rec":L.fit("rec",[(3,.6,1),(5,.3,1)]),"rec_yds":L.fit("rec_yds",[(40,.55,1),(60,.3,1)]),"tds":L.fit("tds",[(1,.3,1)])}; Q = {"rec":[(3,.62,.63),(5,.33,.34)],"rec_yds":[(40,.5,.52),(60,.33,.34),(90,.02,.2)],"tds":[(1,.25,.26)],"rush_yds":[(10,.02,.05)]}
+    c = L.simulate("WR", D, model, market=Q)[1]["chance"]; assert all(b-1e-9 <= c[s][k] <= a+1e-9 for s, l in Q.items() for k, b, a in l)
+
+def test_thin_ladders():
+    u = (np.arange(4000)+.5)/4000; F = lambda st, *a: L.fit(st, [(n,p,20) for n, p in a]).ppf(u)
+    y = F("pass_yds",(236,.604),(242,.569),(250,.508),(257,.478),(264,.441),(269,.409)); assert 232 < y.mean() < 255 and (y<100).mean() < .07 and abs((y>=241.5).mean()-.569) < .01 and abs((y>=268.5).mean()-.409) < .01      # one book quoting only the middle: lines kept, no pile of disasters
+    full, mid = F("rush_yds",(20,.88),(30,.76),(40,.62),(50,.48),(60,.36),(80,.18),(100,.08)), F("rush_yds",(40,.62),(50,.48),(60,.36)); assert abs(full.mean()/mid.mean()-1) < .06
+    assert (F("rec_yds",(10,.45)) < .5).mean() > .15 and (F("rec_yds",(70,.5)) < .5).mean() < .05 and abs(F("rec",(5,.5)).mean()-F("rec",(1,.99),(3,.84),(5,.5),(7,.19),(9,.05)).mean()) < .25
+    for st in L.YARDS:                                    # any ladder at all: a proper curve that goes through its lines
+        for a in ([(1,.02)],[(1,.5)],[(3,.97)],[(400,.5)],[(5,.001),(6,.0009)],[(50,.99),(60,.98)],[(20,.5),(300,.13)],[(20,.5),(300,.12)]): y = F(st,*a); assert np.isfinite(y).all() and (np.diff(y)>=-1e-9).all() and y.max() < 5000
+
+def test_breakdown():
+    import propline as Q, breakdown as B
+    o = lambda nm, pr, pt: dict(name=nm, description="Al One", price=pr, point=pt); mk = lambda *outs, **k: dict(dict(key="player_receptions", line_type="main", outcomes=list(outs)), **k); two = lambda k, a, b, pt=4.5: dict(key=k, markets=[mk(o("Over",a,pt), o("Under",b,pt))])
+    D = {}; q = Q.quotes([dict(away_team="A", home_team="B", bookmakers=[two("draftkings",-130,110), two("fanduel",-125,105), two("betmgm",-120,100), two("bovada",300,-390), two("betrivers",-128,104), two("ballybet",-128,104), dict(key="heritage", markets=[mk(o("Over",-128,4.5))]), two("jazzsports",-126,106),
+        dict(key="pinnacle", markets=[mk(o("Over",-140,4.5))]), dict(key="fanatics", markets=[mk(o("Over",-110,4.5), o("Under",-110,4.5), suspended_at="x")])])], {"A":"TB","B":"ATL"}, D)
+    d = D["ATL","alone"]["rec"]; assert {b: e["why"] for b, e in d.items() if e["why"]} == {"bovada":"Far from the other books, so probably stale","pinnacle":"Only one side is quoted","fanatics":"Suspended or pulled"} and d["betrivers"]["also"] == ["ballybet"]
+    assert (d["draftkings"]["n"], d["draftkings"]["o"], d["draftkings"]["u"]) == (5,-130,110) and .53 < d["draftkings"]["p"] < .56 and q[0]["books"] == 5 and d["jazzsports"]["also"] == ["heritage"] and d["jazzsports"]["why"] == "" and [Q.american(Q.implied(x)) for x in (-130,110,300,-390,100)] == [-130,110,300,-390,100]
+    class R:
+        def find(self, *a): return dict(name="Al One",pos="WR",team="ATL",sid="7",act=True)
+    s = {"ATL":dict(opp="TB",home=1,ko="2026-12-27T18:00Z",imp=24.,oimp=20.),"TB":dict(opp="ATL",home=0,ko="2026-12-27T18:00Z",imp=20.,oimp=24.)}; K = [dict(away="TB",home="ATL",player="Al One",stat="rec",n=n,p=p,w=30,bid=p-.01,ask=p+.01,book="Kalshi") for n, p in ((3,.75),(5,.45),(7,.2))]
+    T = {}; r = P.from_props(K+q, R(), s, model, "2026-12-27T17:00Z", None, {("ATL","alone"):{"rec":[(3,.74,.76),(5,.44,.46),(7,.19,.21)],"rec_yds":[(50,.1,.8)]}}, D, T)[0]; t = T["7"]["rec"]
+    assert t["k"]["n"] == 5 and t["k"]["used"] == 3 and [b["b"] for b in t["b"]][:3] == ["draftkings","fanduel","betmgm"] and abs(sum(b["w"] for b in t["b"])-100) < .5 and t["step"][0] < t["step"][3] <= t["step"][2] < t["step"][1] and t["step"][3] == r["stats"]["rec"]
+    assert [x[0] for x in t["by"]] == [3,5,7] and 44 <= t["by"][1][4] <= 46.01 and T["7"]["rec_yds"]["est"] == 1 and T["7"]["rec_yds"]["k"]["why"]
+    d_, here = tempfile.mkdtemp(), os.getcwd(); os.chdir(d_)
+    try:
+        assert B.update(2026,16,T,[r],"2026-12-27T17:00Z") == 1 and json.load(open("site/data/src/7.json"))["at"] == "2026-12-27T17:00Z"
+        B.update(2026,16,{"7":{}},[r],"2026-12-27T19:00Z"); assert json.load(open("site/data/src/7.json"))["s"]["rec"]["k"]["n"] == 5 and B.update(2026,17,{},[r],"2026-12-29T19:00Z") == 0      # frozen at kickoff, gone next week
+    finally: os.chdir(here); shutil.rmtree(d_)
+
+def test_new_week():
+    import run, pandas as pd
+    g = pd.DataFrame([dict(season=2026,week=16),dict(season=2026,week=16),dict(season=2026,week=17)]); ko = pd.to_datetime(pd.Series(["2026-12-27T18:00Z","2026-12-29T01:15Z","2027-01-01T01:15Z"])); at = lambda t: run.in_season(g, ko, pd.Timestamp(t))[1]
+    assert [at(t) for t in ("2026-12-28T12:00Z","2026-12-29T04:59Z","2026-12-29T05:00Z","2027-01-01T04:00Z")] == [16,16,17,17]      # midnight Eastern
+    e_ = lambda *t: run.week_end([pd.Timestamp(x) for x in t]).strftime("%m-%dT%H:%M"); assert (e_("2026-09-11T00:20Z","2026-09-15T00:15Z"), e_("2026-09-25T00:15Z","2026-09-29T02:15Z"), e_("2027-01-09T21:30Z","2027-01-11T01:20Z")) == ("09-15T04:00","09-29T05:45","01-12T05:00")      # summer time, a late second Monday game, a last week without one
+    import live; k = {"A":"2026-12-29T01:15Z"}; end = "2026-12-29T05:00Z"; assert live.plan(k,{"A"},"2026-12-29T04:40Z","2026-12-29T04:30Z",end)[1:] == (False,"live") and live.plan({"B":"2027-01-01T01:15Z"},set(),"2026-12-29T05:02Z","2026-12-29T04:50Z","2027-01-05T05:00Z",True) == (False,True,"hourly")
+
+def test_matchups():
+    import ros, pandas as pd
+    T, pr = list("ABCDEF"), [[(0,5),(1,4),(2,3)],[(5,3),(4,2),(0,1)],[(1,5),(2,0),(3,4)],[(5,4),(0,3),(1,2)],[(2,5),(3,1),(4,0)]]; imp = lambda o: 28. if o == "A" else 22.; g = pd.DataFrame([dict(game_type="REG",season=2026,week=w,home_team=T[a],away_team=T[b],total_line=imp(T[a])+imp(T[b]),spread_line=imp(T[b])-imp(T[a])) for w in range(1,9) for x in pr[(w-1)%5] for a, b in [x if w<6 else x[::-1]]])
+    D, h = ros.ratings(g,2026,5); assert max(D, key=D.get) == "A" and sum(v*0 == 0 for v in D.values()) == 6      # A's opponents are always expected to score more
+    F = pd.DataFrame([dict(week=w,opp=o,pos="RB",m=12.,y=18. if o=="B" else 11.) for w in range(1,6) for o in T]); m = ros.matchups(g,2026,5,F)
+    assert set(int(w) for t in m.values() for w in t) == {6,7,8} and all(80 <= v <= 120 for t in m.values() for x in t.values() for v in x)      # only weeks to come
+    foe = {(r.home_team,r.week):r.away_team for r in g.itertuples()}|{(r.away_team,r.week):r.home_team for r in g.itertuples()}; rb = lambda o: np.mean([x[1] for t, W_ in m.items() for w, x in W_.items() if foe[t,int(w)]==o]); assert rb("B") > rb("C")
+    assert ros.matchups(g,2026,5,pd.concat([F, F.assign(week=6,y=90.)])) == m      # a later game changes nothing
+
+if __name__=="__main__":
+    for k,v in list(globals().items()):
+        if k.startswith("test_"): v(); print("ok", k)
