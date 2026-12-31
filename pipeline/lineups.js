@@ -1,10 +1,10 @@
-/* What following the app is worth in wins, against starting whoever Sleeper projects highest. Reads what lineups.py collected and writes totals only. The same test as the app runs on the selected
-   league (rivals in app.js): same roster, the league's own scoring and spots, against what the opponent really started. Both sides know who ends up inactive, so neither gains from late scratches.
-   Kickers and defenses are forecast under each league's own rules (kdst.js). Only this season is tested: it is the only one with betting lines, and without them the app uses Sleeper's own averages.
+/* What following the app is worth in wins, against the lineups managers really started. Reads what crawl.py collected and writes totals only. The same test as the app runs on the selected league
+   (rivals in app.js): same roster, the league's own scoring and spots, against what the opponent really scored. The app never starts anyone who ended up inactive, which some managers did, so the
+   test is also run on just the lineups with nobody missing. Kickers and defenses are forecast under each league's own rules (kdst.js).
    Playoff games count when they are for the title. Consolation games don't: many of those teams have stopped setting lineups, and in some leagues the loser is the one who moves on.
-   node pipeline/lineups.js in.json.gz [site/data/lineups.json] */
+   node pipeline/lineups.js crawl.jsonl.gz [site/data/lineups.json] */
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), E = require('../site/engine.js'), [, , IN, OUT] = process.argv, SITE = path.join(__dirname, '../site/');
-const read = f => JSON.parse(fs.readFileSync(SITE + 'data/' + f)), WEEKS = read('weeks.json'), C = read('model.json').cross, avg = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+const read = f => JSON.parse(fs.readFileSync(SITE + 'data/' + f)), WEEKS = read('weeks.json'), C = read('model.json').cross, NAMES = read('names.json'), avg = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
 /* The app's own scoring rules, taken from its source so the two can't drift apart */
 const src = fs.readFileSync(SITE + 'app.js', 'utf8'), cut = src.slice(src.indexOf('const REC = {'), src.indexOf('function shift(')), { rules, mix, delta } = new Function(cut.replace(/^(let RS = |const cur = ).*$/gm, '') + '\nreturn { rules, mix, delta };')();
 const ours = y => y === WEEKS.season ? WEEKS : { wk: {} };
@@ -19,7 +19,6 @@ function players(HX, w, s, sc) { // as past() in app.js
     o.vw = V.filter(([, x]) => x[i]).map(([t, x]) => [t, x[i][0] + x[i][1] * step + d, x[i][2] * (sd / (h[5][FI[pos] ? 0 : 1] || 1))]); }
   return { P, W };
 }
-const points = (t, sc, pos) => { let v = 0; for (const n in t) if (sc[n]) v += t[n] * sc[n]; if (!v && (pos === 'K' || pos === 'DST')) v = t.pts_half_ppr || t.pts_std || 0; return Math.max(0, v); };
 /* The app's own win chance for a lineup, from each player's forecast at his kickoff */
 function chance(a, b, P) { const L = [...a.map(i => [P[i], 1]), ...b.map(i => [P[i], -1])]; let m = 0, v = 0; L.forEach(([p, s], i) => { m += s * p.mean; v += p.sd * p.sd; for (let j = 0; j < i; j++) { const [q, u] = L[j]; if (p.team && p.sd && q.sd && (q.team === p.team || q.team === p.opp)) v += 2 * s * u * p.sd * q.sd * E.rho(p, q, C); } }); return v > 0 ? E.cdf(m / Math.sqrt(v)) : .5; }
 /* What makes a league season unusual, as a list of reasons. An ordinary one has standard, half or full PPR, 4- or 6-point passing TDs, and the usual points for yards, touchdowns and two-point tries. Interceptions and fumbles
@@ -32,34 +31,27 @@ function odd(Y) {
   if (Y.slots.some(x => !SPOTS.includes(x))) o.add('individual defenders'); if (Y.n < 8 || Y.n > 14) o.add('under 8 or over 14 teams'); return [...o];
 }
 const memo = new Map(), board = (y, w, s, key) => { const k = y + ':' + w + ':' + key; if (!memo.has(k)) { if (memo.size > 40) memo.clear(); memo.set(k, players(ours(y), w, s, JSON.parse(key))); } return memo.get(k); };
-/* One league season, {season, slots, scoring, weeks: {week: teams}}, against proj: {week: {player: projected stats}}. Adds a row per team and week to R */
-const MISS = {}; // this season's misses by kind of league and position: games, ours, Sleeper's, then the sums of our forecasts, Sleeper's and the real scores
-function run(Y, proj, l, R, miss) {
-  const s = rules(Y.scoring), key = JSON.stringify(Y.scoring), slots = Y.slots.filter(k => E.FLEX[k]), win = (a, b) => a > b ? 1 : a === b ? .5 : 0;
-  for (const w in Y.weeks) { if (!ours(Y.season).wk[w] || !proj[w]) continue; const { P, W } = board(Y.season, w, s, key), T = Y.weeks[w], val = {}; for (const i in proj[w]) if (P[i]) val[i] = points(proj[w][i], Y.scoring, P[i].pos);
-    T.forEach(t => { for (const i in t.pp) if (P[i]) P[i].pts = t.pp[i]; }); if (miss) T.forEach(t => t.p.forEach(i => { const p = P[i]; if (p && p.played && p.mean >= 6 && val[i] >= 6) { miss[0] += Math.abs(p.pts - p.mean); miss[1] += Math.abs(p.pts - val[i]); miss[2]++; if (Y.tags) for (const g of Y.tags) { const x = ((MISS[g] ||= {})[p.pos] ||= [0, 0, 0, 0, 0, 0]); x[0]++; x[1] += Math.abs(p.pts - p.mean); x[2] += Math.abs(p.pts - val[i]); x[3] += p.mean; x[4] += val[i]; x[5] += p.pts; } } }));
-    for (const t of T) { const o = t.m != null && T.find(u => u !== t && u.m === t.m); if (!o || !(o.pts > 0) || t.cup === 0) continue; const sum = ids => ids.reduce((a, i) => a + P[i].pts, 0), on = x => x.s.filter(i => P[i]), mine = t.pts, them = o.pts, rest = mine - sum(on(t)), ids = t.p.filter(i => P[i] && (P[i].has ? P[i].played : val[i] > 0)), pl = E.top(ids.filter(i => val[i] > 0), slots, i => P[i].pos, i => val[i]);
-      const gl = E.follow({ slots, ids, opp: on(o), val }, W, P, C), av = E.follow({ slots, ids, opp: on(o), val }, W, P, C, 'av'), a = sum(gl) + rest, b = sum(pl) + rest;
-      R.push({ w: Y.season * 100 + +w, l, a: win(a, them), b: win(b, them), c: win(mine, them), v: win(sum(av) + rest, them), pa: a - b, pv: sum(av) + rest - b, pc: a - mine, claim: chance(gl, on(o), P) - chance(pl, on(o), P), n: gl.filter(i => !pl.includes(i)).length, short: slots.length - gl.length, shp: slots.length - pl.length, g: Y.tags, ok: Y.ok, cup: !!t.cup, kd: ['K', 'DST'].map(q => { const f = L => L.filter(i => P[i].pos === q), a = f(gl), b = f(pl); return [+a.some(i => !b.includes(i)), sum(a) - sum(b)]; }) }); } }
+/* One league season, {season, slots, scoring, weeks: {week: teams}}. Adds a row per team and week to R: a and c are wins for the app's lineup and the one he started, pa the app's extra points */
+function run(Y, l, R) {
+  const s = rules(Y.scoring), key = JSON.stringify(Y.scoring), all = Y.slots.filter(k => !['BN', 'IR', 'TAXI'].includes(k)), keep = all.map((k, i) => i).filter(i => E.FLEX[all[i]]), slots = keep.map(i => all[i]), win = (a, b) => a > b ? 1 : a === b ? .5 : 0;
+  for (const w in Y.weeks) { if (!ours(Y.season).wk[w]) continue; const { P, W } = board(Y.season, w, s, key), T = Y.weeks[w];
+    const who = i => P[i] ||= { id: i, pos: (p => p === 'DEF' ? 'DST' : p || null)(NAMES[i]?.[1]), mean: 0, sd: 0, pts: 0, has: false, played: false, ko: null, vw: [] }, st = x => keep.map(k => x.s[k]).filter(i => i && i !== '0'), on = x => st(x).filter(i => who(i).pos);
+    T.forEach(t => { for (const i in t.pp) who(i).pts = t.pp[i]; });
+    for (const t of T) { const o = t.m != null && T.find(u => u !== t && u.m === t.m); if (!o || !(o.pts > 0) || t.cup === 0) continue; const sum = ids => ids.reduce((a, i) => a + P[i].pts, 0), S = st(t), mine = t.pts, them = o.pts, rest = mine - S.reduce((a, i) => a + who(i).pts, 0); // what individual defenders and corrections added
+      const bare = new Set(S.filter(i => !who(i).has && P[i].pos)), ids = t.p.filter(i => P[i] && (P[i].has ? P[i].played : bare.has(i))), gl = E.follow({ slots, ids, opp: on(o), val: Object.fromEntries([...bare].map(i => [i, 1])) }, W, P, C), a = sum(gl) + rest; // someone we never forecast stays in when nobody else fits
+      R.push({ w: Y.season * 100 + +w, l, a: win(a, them), c: win(mine, them), pa: a - mine, n: gl.filter(i => !S.includes(i)).length, short: slots.length - gl.length, full: S.length === slots.length && S.every(i => P[i].has ? P[i].played : P[i].pts), g: Y.tags, ok: Y.ok, cup: !!t.cup }); } }
 }
 function sums(R) {
-  const G = 17, r3 = x => x == null ? null : +x.toFixed(3), wk = f => E.weekly(R.map(r => [r.w, f(r)])), est = (f, k = 1) => { const e = wk(f); return [e.m, e.lo, e.hi].map(x => x == null ? null : r3(x * k)); }, pv = f => { const p = wk(f).p; return p == null ? null : +p.toFixed(4); };
-  return { games: G, n: R.length, weeks: new Set(R.map(r => r.w)).size, leagues: new Set(R.map(r => r.l)).size, wins: est(r => r.a - r.b, G), p: pv(r => r.a - r.b), pts: est(r => r.pa), pPts: pv(r => r.pa), avgWins: est(r => r.v - r.b, G), pAvg: pv(r => r.v - r.b), avgPts: est(r => r.pv), overStarted: est(r => r.a - r.c, G), sleeperOverStarted: est(r => r.b - r.c, G), ptsOverStarted: est(r => r.pc), claim: r3(avg(R.map(r => r.claim)) * G), same: r3(avg(R.map(r => r.n ? 0 : 1))), swaps: r3(avg(R.map(r => r.n))), short: r3(avg(R.map(r => r.short))), shortSleeper: r3(avg(R.map(r => r.shp))), cup: R.filter(r => r.cup).length, kd: [0, 1].map(j => [r3(avg(R.map(r => r.kd[j][0]))), r3(avg(R.map(r => r.kd[j][1])))]) };
+  const G = 17, r3 = x => x == null ? null : +x.toFixed(3), est = (f, k = 1) => { const e = E.weekly(R.map(r => [r.w, f(r)])); return [[e.m, e.lo, e.hi].map(x => x == null ? null : r3(x * k)), e.p == null ? null : +e.p.toFixed(4)]; }, [wins, p] = est(r => r.a - r.c, G), [pts, pPts] = est(r => r.pa);
+  return { games: G, n: R.length, weeks: new Set(R.map(r => r.w)).size, leagues: new Set(R.map(r => r.l)).size, wins, p, pts, pPts, same: r3(avg(R.map(r => r.n ? 0 : 1))), swaps: r3(avg(R.map(r => r.n))), short: r3(avg(R.map(r => r.short))), cup: R.filter(r => r.cup).length };
 }
-/* lineups.py's file: one contest, every league with the same rules */
-const contest = X => { const R = []; X.leagues.forEach((L, l) => run({ season: X.season, slots: X.slots, scoring: X.scoring, weeks: Object.fromEntries(X.weeks.map((w, n) => [w, L[n] || []])) }, X.proj, l, R)); return R; };
 async function main() {
-  const old = fs.existsSync(SITE + 'data/lineups.json') ? (({ contest: _, ...o }) => o)(read('lineups.json')) : {}, slim = r => Object.fromEntries(['games', 'n', 'weeks', 'leagues', 'wins', 'p', 'pts', 'pPts', 'overStarted', 'sleeperOverStarted', 'claim', 'same', 'swaps', 'cup'].map(k => [k, r[k]])); let out;
-  if (/jsonl/.test(IN)) { // crawl.py's file: a league with its earlier seasons on each line, and Sleeper's projections beside it
-    const R = [], M = {}; const proj = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(path.dirname(IN), 'projections.json.gz')))); let l = 0; for await (const line of require('readline').createInterface({ input: fs.createReadStream(IN).pipe(zlib.createGunzip()), crlfDelay: Infinity })) { if (!line) continue; JSON.parse(line).filter(Y => Y.season === WEEKS.season).forEach(Y => { const o = odd(Y); Y.ok = !o.length; if (Y.season === WEEKS.season) Y.tags = ['every league', o.length ? 'unusual' : 'ordinary', ...o, ...(o.length === 1 ? ['only ' + o[0]] : []), ...(o.length ? [] : ['ordinary, ' + (Y.slots.includes('SUPER_FLEX') || Y.slots.filter(x => x === 'QB').length > 1 ? 'superflex' : 'one quarterback'), 'ordinary, ' + { 0: 'standard', .5: 'half PPR', 1: 'full PPR' }[Y.scoring.rec || 0], 'ordinary, ' + (Y.scoring.pass_td ?? 4) + '-point passing TDs', 'ordinary, ' + Y.kind])]; run(Y, proj[Y.season], l, R, Y.ok ? M[Y.season] ||= [0, 0, 0] : [0, 0, 0]); }); l++; }
-    const T = R.filter(r => r.g), tags = [...new Set(T.flatMap(r => r.g))], tab = tags.map(g => [g, sums(T.filter(r => r.g.includes(g)))]).sort((a, b) => b[1].n - a[1].n); console.log('THIS SEASON BY KIND OF LEAGUE: leagues, team weeks, wins [range], p, points a week [range], p, points a week from the highest-average lineup');
-    for (const [g, z] of tab) console.log([g, z.leagues, z.n, JSON.stringify(z.wins), z.p, JSON.stringify(z.pts), z.pPts, JSON.stringify(z.avgPts)].join(' | ')); console.log('AVERAGE MISS BY POSITION: games, ours, Sleeper, then average forecast ours, Sleeper, and real score');
-    for (const [g] of tab) console.log(g + ' | ' + Object.entries(MISS[g] || {}).map(([p, x]) => `${p} ${x[0]} ${(x[1] / x[0]).toFixed(2)} ${(x[2] / x[0]).toFixed(2)} (${(x[3] / x[0]).toFixed(1)} ${(x[4] / x[0]).toFixed(1)} ${(x[5] / x[0]).toFixed(1)})`).join(' | '));
-    for (let i = R.length - 1; i >= 0; i--) if (!R[i].ok) { R[i] = R[R.length - 1]; R.pop(); } // from here on, ordinary leagues only
-    const now = sums(R), m = M[WEEKS.season]; console.log('this season', JSON.stringify(now)); console.log('regular season only', JSON.stringify(sums(R.filter(r => !r.cup)))); console.log('title games only', JSON.stringify(sums(R.filter(r => r.cup)))); console.log('average miss: ours', (m[0] / m[2]).toFixed(3), 'Sleeper', (m[1] / m[2]).toFixed(3));
-    out = { crawl: { now: slim(now) } };
-  } else { const X = JSON.parse(zlib.gunzipSync(fs.readFileSync(IN))), r = sums(contest(X)); console.log('result', JSON.stringify(r)); out = { ...old, contest: { first: Math.min(...X.weeks), last: Math.max(...X.weeks), ...slim(r) } }; }
-  if (OUT) fs.writeFileSync(OUT, JSON.stringify(out));
+  const R = []; let l = 0; for await (const line of require('readline').createInterface({ input: fs.createReadStream(IN).pipe(zlib.createGunzip()), crlfDelay: Infinity })) { if (!line) continue; // a league with its earlier seasons on each line; only this season has forecasts
+    JSON.parse(line).filter(Y => Y.season === WEEKS.season).forEach(Y => { const o = odd(Y); Y.ok = !o.length; Y.tags = ['every league', o.length ? 'unusual' : 'ordinary', ...o, ...(o.length ? [] : ['ordinary, ' + (Y.slots.includes('SUPER_FLEX') || Y.slots.filter(x => x === 'QB').length > 1 ? 'superflex' : 'one quarterback'), 'ordinary, ' + { 0: 'standard', .5: 'half PPR', 1: 'full PPR' }[Y.scoring.rec || 0], 'ordinary, ' + Y.kind])]; run(Y, l, R); }); l++; }
+  const show = (g, L) => { const z = sums(L), f = sums(L.filter(r => r.full)); console.log([g, z.leagues, z.n, JSON.stringify(z.wins), z.p, JSON.stringify(z.pts), 'nobody missing:', f.n, JSON.stringify(f.wins), f.p, JSON.stringify(f.pts)].join(' | ')); };
+  console.log('leagues, team weeks, wins [range], p, points a week [range]'); for (const g of new Set(R.flatMap(r => r.g))) show(g, R.filter(r => r.g.includes(g)));
+  const now = R.filter(r => r.ok), slim = L => Object.fromEntries(Object.entries(sums(L)).filter(([k]) => k !== 'short')); show('ordinary, regular season', now.filter(r => !r.cup)); show('ordinary, title games', now.filter(r => r.cup)); console.log('spots left empty per lineup', sums(now).short);
+  const out = { crawl: { now: { ...slim(now), full: slim(now.filter(r => r.full)) } } }; console.log(JSON.stringify(out)); if (OUT) fs.writeFileSync(OUT, JSON.stringify(out));
 }
 if (require.main === module) main();
-module.exports = { odd, run, sums, contest, players, rules, points };
+module.exports = { odd, run, sums, players, rules };

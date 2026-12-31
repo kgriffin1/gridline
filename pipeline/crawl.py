@@ -1,12 +1,18 @@
 """Collects ordinary Sleeper leagues for the lineup test by following leaguemates outward from one user, through Sleeper's documented read-only API: that user's leagues, then the leagues of everyone in them,
 and so on until there are enough. Best ball and chopped leagues are left out. Stored: scoring, spots, player lists, starters and scores, in a random order. No league, team or member is stored or printed. Sleeper asks for fewer than 1,000 calls a minute; this makes at most 600.
-python pipeline/crawl.py 1000 leagues.jsonl.gz projections.json.gz, with the starting user in the workflow's input (read from the event file, so it doesn't end up in the log)"""
-import collections, gzip, json, os, random, re, sys, urllib.parse
+python pipeline/crawl.py 1000 leagues.jsonl.gz, with the starting user in the workflow's input (read from the event file, so it doesn't end up in the log)"""
+import collections, gzip, json, os, random, re, sys, threading, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-import lineups as L
+import sources as S
 
 NOW, FIRST, SPOTS = 2026, 2020, {"QB","RB","WR","TE","FLEX","SUPER_FLEX","REC_FLEX","WRRB_FLEX"}
 why = collections.Counter()
+
+_lock, _next = threading.Lock(), [0.]
+def js(u):
+    """One call, spaced so that all threads together stay near 600 a minute"""
+    with _lock: at = max(time.monotonic(), _next[0]); _next[0] = at+.1
+    time.sleep(max(0, at-time.monotonic())); return json.loads(S.get("https://api.sleeper.app/"+u)[0])
 
 def ordinary(l):
     """A head-to-head league people set lineups in"""
@@ -15,7 +21,7 @@ def ordinary(l):
             ok("chopped", s.get("type") == 3 or any("chop" in k and s[k] for k in s) or re.search(r"chop|guillotine|survivor|elimin", l.get("name") or "", re.I)) and ok("small or few spots", (l.get("total_rosters") or 0) < 6 or sum(p in SPOTS for p in l.get("roster_positions") or []) < 5))
 
 def get(u, d=None):
-    try: x = L.js(u); return d if x is None else x
+    try: x = js(u); return d if x is None else x
     except Exception as e: why.update([f"call failed: {type(e).__name__} {getattr(e, 'code', '')}"]); return d
 
 def season(l, weeks):
@@ -63,10 +69,7 @@ def crawl(user, n, have, write, seed=16):
 
 if __name__ == "__main__":
     have = {NOW: sorted(map(int, json.load(open("site/data/weeks.json"))["wk"]))}
-    C = collections.defaultdict(collections.Counter); used = collections.defaultdict(set); f = gzip.open(sys.argv[2], "wt", 5)
+    C = collections.defaultdict(collections.Counter); f = gzip.open(sys.argv[2], "wt", 5)
     def write(h):                                        # straight to disk, one line per league: a thousand don't fit in memory
         f.write(json.dumps(h, separators=(",", ":"))+"\n"); x = h[0]; C["seasons"].update(y["season"] for y in h); C["kind"].update([x["kind"]]); C["teams"].update([x["n"]]); C["per catch"].update([x["scoring"].get("rec", 0)]); C["quarterbacks"].update(["superflex" if "SUPER_FLEX" in x["slots"] or x["slots"].count("QB") > 1 else "one"])
-        for y in h: used[y["season"]].update(map(int, y["weeks"]))
     crawl(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["inputs"]["user"], int(sys.argv[1]), have, write); f.close(); print(sum(C["kind"].values()), "leagues", {k: dict(sorted(v.items(), key=str)) for k, v in C.items()})
-    with ThreadPoolExecutor(6) as ex: P = {s: dict(zip(sorted(W), ex.map(lambda w: L.board(s, w), sorted(W)))) for s, W in used.items()}
-    print("projections per week:", {s: [len(x) for x in p.values()] for s, p in P.items()}); json.dump(P, gzip.open(sys.argv[3], "wt"), separators=(",", ":"))

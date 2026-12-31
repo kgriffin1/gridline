@@ -14,15 +14,15 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - id: raw          # lineups and Sleeper's projections stay in the workflow's own storage; only totals are published
+      - id: raw          # lineups stay in the workflow's own storage; only totals are published
         uses: actions/cache/restore@v4
-        with: { path: raw, key: "crawl-${{ inputs.leagues }}-4" }
+        with: { path: raw, key: "crawl-${{ inputs.leagues }}-5", restore-keys: "crawl-${{ inputs.leagues }}-4" }
       - if: steps.raw.outputs.cache-hit != 'true'
         env: { N: "${{ inputs.leagues }}" }
-        run: mkdir -p raw; python pipeline/crawl.py "$N" raw/crawl.jsonl.gz raw/projections.json.gz
+        run: mkdir -p raw; rm -f raw/projections.json.gz; [ -f raw/crawl.jsonl.gz ] || python pipeline/crawl.py "$N" raw/crawl.jsonl.gz
       - if: steps.raw.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
-        with: { path: raw, key: "crawl-${{ inputs.leagues }}-4" }
+        with: { path: raw, key: "crawl-${{ inputs.leagues }}-5" }
       - run: node --max-old-space-size=6000 pipeline/lineups.js raw/crawl.jsonl.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
       - if: inputs.save
         run: |
