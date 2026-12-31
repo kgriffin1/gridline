@@ -33,7 +33,21 @@ jobs:
                           if x["position"] not in ("QB","RB","WR","TE","FB"): continue
                           i = f(x, t["team_abbr"]); T["match" if i else "no match"] += 1; pl = sn.get((key(x["player_name"]), tm), 0) > 0; m = (pd.Timestamp(x["since"])-ko[tm]).total_seconds()/60
                           if x["role"] == "inactive": late[pl, "before kickoff" if m < 0 else "after kickoff"] += 1; bad += [(x["player_name"], tm, round(m), sn.get((key(x["player_name"]), tm)))] if pl else []
-          print("OUT lineups", T, late, bad)
-          H2 = P.call("/lineups/history?date=2026-12-27", k, log); print("OUT hist", json.dumps(H2)[:700])
+          print("OUT lineups", T, late)
+          H2 = P.call("/lineups/history", k, log)["changes"]; out = {}
+          for x in sorted(h, key=lambda x: x["changed_at"]): out.setdefault(f(x), []).append((pd.Timestamp(x["changed_at"]), x["new_status"]))
+          B = C.Counter(); ex = []
+          for d in ("2026-12-27","2026-12-28"):
+              for g in P.call(f"/lineups?date={d}", k, log)["games"]:
+                  for t in g["teams"]:
+                      tm = team(t["team_abbr"])
+                      for x in t["players"]:
+                          if x["position"] not in ("QB","RB","WR","TE","FB"): continue
+                          i = f(x, t["team_abbr"]); pl = sn.get((key(x["player_name"]), tm), 0) > 0; m = (pd.Timestamp(x["since"])-ko[tm]).total_seconds()/60; b = [s for a, s in out.get(i, []) if a < ko[tm]]; said = b[-1] if b else "nothing"
+                          B[x["role"], "played" if pl else "sat", "early" if m < -120 else "late", str(said)] += 1
+                          if x["role"] == "inactive" and not pl and m < -120: ex.append((x["player_name"], round(m), said, D["p"].get(i, [0]*4)[3]))
+          for kk, v in sorted(B.items()): print("OUT", kk, v)
+          print("OUT early and right", ex); print("OUT Jones", [(x["old_role"], x["new_role"], x["old_status"], x["new_status"], x["changed_at"][:16]) for x in H2 if x["player_name"] in ("Daniel Jones","Trevor Lawrence")])
+          print("OUT changes by role", C.Counter((x["old_role"], x["new_role"]) for x in H2).most_common(12))
           P
           python /tmp/p.py
