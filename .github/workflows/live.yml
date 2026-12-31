@@ -25,7 +25,7 @@ jobs:
         with: { python-version: "3.12", cache: pip }
       - run: pip install -q -r requirements.txt
       - uses: actions/cache/restore@v4
-        with: { path: state, key: "state-none-${{ github.run_id }}", restore-keys: "state-" }
+        with: { path: state, key: "state2-none-${{ github.run_id }}", restore-keys: "state2-" }
       - name: Refresh
         id: r
         run: |

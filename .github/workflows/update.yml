@@ -18,7 +18,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python tests/test_pipeline.py && node tests/engine.test.js && node tests/kdst.test.js
       - uses: actions/cache/restore@v4         # live files from the last run
-        with: { path: state, key: "state-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "state-" }
+        with: { path: state, key: "state2-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "state2-" }
       - name: Save odds and rebuild
         id: run
         continue-on-error: true
@@ -26,7 +26,7 @@ jobs:
         run: python pipeline/run.py
       - if: steps.run.outcome == 'success' && steps.run.outputs.skip != '1'
         uses: actions/cache/save@v4
-        with: { path: state, key: "state-${{ github.run_id }}-${{ github.run_attempt }}" }
+        with: { path: state, key: "state2-${{ github.run_id }}-${{ github.run_attempt }}" }
       - name: Keep the data
         if: steps.run.outputs.keep == '1'
         run: |
