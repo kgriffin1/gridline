@@ -171,7 +171,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <dt>Optimal picks</dt><dd>The share of a manager’s start-or-sit choices that were the best ones, going by what was known at the time. <a href="#method/league">More</a></dd>
 <dt>Net</dt><dd>Points gained or lost against the better choice.</dd>
 <dt>Luck</dt><dd>Actual win rate minus the win rate the forecasts expected. <a href="#method/luck">More</a></dd>
-<dt>Wins added by moves</dt><dd>What trades and pickups have been worth so far. <a href="#method/moves">More</a></dd></dl>
+<dt>Expected wins added by moves</dt><dd>What trades and pickups have been worth so far, in expected wins, not games actually won. <a href="#method/moves">More</a></dd></dl>
 <h3>Accuracy</h3><dl>
 <dt>Inside the 80% range</dt><dd>How often the real score landed between the 10th and 90th percentile. A perfect forecast gets 80%. <a href="#method/accuracy">More</a></dd>
 <dt>Average miss</dt><dd>The typical distance between forecast and score, in points and in Z. <a href="#method/accuracy">More</a></dd>
@@ -418,7 +418,9 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <p>Choices within 0.2 points of win probability of the best one count as optimal, because the forecasts aren’t that precise. This replay uses the formula in place of 10,000 simulations; the two differed by 0.3 points on average. Weeks without an opponent are left out.</p>
 <h3 id="m-luck">Luck</h3><div class="fx">luck = actual win rate − average pre-game win probability</div>
 <p>It splits into two parts that add up exactly:</p><ul><li><b>Scoring luck:</b> how often the team’s real scores would have beaten the rest of the league, minus the win rate the forecasts expected.</li><li><b>Schedule luck:</b> its actual win rate, minus how often those scores would have beaten the league.</li></ul>
-<h3 id="m-moves">Wins added by moves</h3><p>For each past week, the app takes a manager’s roster and undoes trades and pickups one at a time, newest first, back to the roster from before any of them. Each step compares the win chance of the best lineup with and without that one move. A move’s value is the sum of those differences over every week since. So all of a manager’s moves add up exactly to the roster he had against the one he started with.</p>
+<h3 id="m-moves">Expected wins added by moves</h3><p>This counts <b>expected wins, not real ones</b>. A move that lifts your chance from 50% to 60% in one week adds 0.10, whether you went on to win or lose that game. Real results swing on a few points of luck, so they say little about whether a move was good.</p>
+<div class="fx">value of a move = sum over weeks so far of (win chance with it − win chance without it)</div>
+<p>Three things follow. The lineup is the best one the roster allowed, not the one the manager really started. The forecasts are the ones from before kickoff. And only weeks up to now count, so what a player may still do isn’t included; <a href="#method/trades">the trade analyzer</a> looks ahead instead.</p><p>For each past week, the app takes a manager’s roster and undoes trades and pickups one at a time, newest first, back to the roster from before any of them. Each step compares the win chance of the best lineup with and without that one move. A move’s value is the sum of those differences over every week since. So all of a manager’s moves add up exactly to the roster he had against the one he started with.</p>
 <p>An empty spot is filled by the third-best free agent at the position that week. A player picked up after his game kicked off counts from the next week. Failed claims, draft picks and waiver money are left out. ESPN doesn’t list moves to this app, so there they’re read off the change in rosters from week to week.</p>
 </section>
 <section class="ms" id="m-accuracy" data-g="Checking the app" data-t="Accuracy tab" data-d="Ranges, misses, Z scores and calibration">
