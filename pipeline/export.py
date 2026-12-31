@@ -13,27 +13,34 @@ def crps(q, x):
 
 FM = {"std":"std","half":"half","ppr":"ppr","p4":"half","p6":"half6","all":"half"}
 
-def accuracy(files, A, out):
-    idx = {}
+def blanks(snaps, A):
+    """Who took an offensive snap without leaving a box score: he scored zero. A set of (season, week, name key). A teammate whose name ends the same way and a box score means the two files may spell one man two ways, so he is left out."""
+    if snaps is None: return set()
+    box = {(r.season, r.week, r.key) for r in A.itertuples()}; on = {(r.season, r.week, r.team) for r in A.itertuples()}; fam = {(r.season, r.week, r.team, r.key[-5:]) for r in A.itertuples()}
+    return {(r.season, r.week, key(r.player)) for r in snaps[(snaps.game_type=="REG")&(snaps.offense_snaps>0)].itertuples() if (r.season, r.week, key(r.player)) not in box and (r.season, r.week, r.team) in on and (r.season, r.week, r.team, key(r.player)[-5:]) not in fam}
+
+def accuracy(files, A, out, snaps=None):
+    idx = {}; zero = blanks(snaps, A)
     for r in A.itertuples(): idx[(r.season, r.week, r.key, r.position)] = r
     rows = []; cur = {}; SM = {f[-9:-5]: json.load(open(f)) for f in glob.glob("data/sleeper_miss/*.json")}      # Sleeper's misses by season and week
     for f in sorted(files):
         d = json.load(open(f)); s, w = d["season"], d["week"]
         B = [p for p in d["players"] if "Sportsbooks" in p.get("book","")]; K = [p for p in d["players"] if "Kalshi" in p.get("book","") and "Sportsbooks" not in p["book"]]
-        for src, L in ((3, B), (2, K), (1, [p for p in d["players"] if p["src"]=="proj"]), (4, [p for p in d["players"] if p["src"]=="kd"])):
+        who = lambda p: (key(p["name"]), p["pos"], p["team"]); done = {who(p) for p in B+K}      # a man filed under two ids is graded once
+        for src, L in ((3, B), (2, K), (1, [p for p in d["players"] if p["src"]=="proj" and who(p) not in done]), (4, [p for p in d["players"] if p["src"]=="kd"])):
             for p in L:
                 a = idx.get((s, w, "dst"+p["team"] if p["pos"]=="DST" else key(p["name"]), p["pos"]))
-                if a is None: continue
+                if a is None and (src not in (1, 2, 3) or (s, w, key(p["name"])) not in zero): continue
                 g = {}
                 for k, q in p["q"].items():
-                    y = float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2), round(spread(q),1)]      # the spread is part of the yardstick for Z
+                    y = 0. if a is None else float(getattr(a, FM[k])); g[k] = [round(p["m"][k],1), round(np.interp(.1,LEVELS,q)/10,1), round(np.interp(.9,LEVELS,q)/10,1), round(pit(q,y),3), round(y,1), round(crps(q,y),2), round(spread(q),1)]      # the spread is part of the yardstick for Z
                 rows.append([s, w, p["name"], p["pos"], src, 1, SM.get(str(s), {}).get(str(w), {}).get(p["id"]) if src in (2, 3) else None, g])
     json.dump(rows, open(out,"w"), separators=(",",":")); return rows
 
-def misses(path, files, done, A, fetch):
+def misses(path, files, done, A, fetch, snaps=None):
     """How far off Sleeper's own projections were, once per finished week, for the comparison on the Accuracy tab: week -> id -> miss in half PPR. The projections themselves aren't kept."""
     from sources import sleeper_points
-    have = json.load(open(path)) if os.path.exists(path) else {}; idx = {(r.week, r.key, r.position): r.half for r in A[A.season==done["season"]].itertuples()}
+    have = json.load(open(path)) if os.path.exists(path) else {}; idx = {(r.week, r.key, r.position): r.half for r in A[A.season==done["season"]].itertuples()}; idx |= {(w, k, p): 0. for s, w, k in blanks(snaps, A) if s == done["season"] for p in ("QB","RB","WR","TE")}
     for f in sorted(files):
         d = json.load(open(f)); w = str(d["week"])
         if w in have or w not in done["wk"]: continue

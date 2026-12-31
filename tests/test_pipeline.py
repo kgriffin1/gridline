@@ -330,3 +330,13 @@ def test_matchups():
 if __name__=="__main__":
     for k,v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)
+
+def test_no_play_is_zero_and_files_hold_no_prices():
+    """Someone who took a snap without a box score counts as zero; someone who sat out isn't graded; a teammate spelled differently is left alone. Saved weeks before 17 hold no line-by-line numbers."""
+    import pandas as pd, export, glob, json
+    A = pd.DataFrame([dict(season=2026, week=1, team="NYG", key="johnsmithson"), dict(season=2026, week=1, team="NYG", key="other")])
+    sn = pd.DataFrame([dict(season=2026, week=1, game_type="REG", team="NYG", player=n, offense_snaps=s) for n, s in (("Sam Blank", 9), ("Bench Guy", 0), ("Jon Smithson", 30), ("Other", 5))])
+    assert export.blanks(sn, A) == {(2026, 1, "samblank")}
+    for f in glob.glob("data/projections/2026-*.json"):
+        d = json.load(open(f))
+        if d["week"] < 17: assert not any("props" in p for p in d["players"]), f
