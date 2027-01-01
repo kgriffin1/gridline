@@ -29,6 +29,18 @@ def test_weeks_for_league_tab():
     G.loc[1,"home_score"] = None; assert list(export.weeks(fs, A, sn, G, d+"/o.json"))==[1]      # an unfinished week waits
     shutil.rmtree(d)
 
+def test_record():
+    import record as R, datetime as dt, glob
+    d = tempfile.mkdtemp(); T = lambda s: dt.datetime.fromisoformat(s+"+00:00"); ev = [dict(id="1",away_team="A",home_team="B",commence_time="2027-09-12T17:00:00Z",live=False,junk=1,bookmakers=[dict(key="kalshi",markets=[dict(key="player_anytime_td",outcomes=[dict(name="Yes",description="X",price_decimal=2.,book_version="z",decided="won")])])])]
+    os.environ.pop("RECORD_DIR", None); assert R.keep("/odds?x", ev, T("2027-09-12T15:00")) is None      # off unless asked for
+    os.environ["RECORD_DIR"] = d
+    try:
+        f = R.keep("/odds?markets=x", ev, T("2027-09-12T16:41")); g = json.load(gzip.open(f)); assert f.endswith("2027/2027-09-12/1641-odds.json.gz") and g["data"][0]["b"][0]["m"][0]["o"] == [dict(name="Yes",description="X",price_decimal=2.,decided="won")] and "junk" not in g["data"][0]
+        assert R.keep("/injuries", dict(players=[1]), T("2027-09-12T16:41")).endswith("1641-injuries.json.gz") and R.keep("/injuries/history", {}, T("2027-09-10T14:41")) is None and R.keep("/odds?m", ev, T("2027-09-10T15:41"))
+        assert R.keep("/odds?m&bookmakers=kalshi", dict(events=ev), T("2027-09-12T17:10")).endswith("1710-live.json.gz") and R.keep("/odds?m&bookmakers=kalshi", ev, T("2027-09-12T17:11")) is None and R.keep("/odds?x", 5, T("2027-09-12T16:41")) is None
+        assert R.keep("/odds?m", ev, T("2028-01-09T15:00")).startswith(d+"/2027/")           # January belongs to the season before
+    finally: os.environ.pop("RECORD_DIR"); shutil.rmtree(d)
+
 def test_views_never_go_stale():
     import export, views, pandas as pd
     d, here = tempfile.mkdtemp(), os.getcwd(); q = [10*i for i in range(101)]; p = lambda i, n, tm: dict(id=i, name=n, pos="WR", team=tm, opp="BBB" if tm=="AAA" else "AAA", ko="2026-09-13T17:00Z", q={x:q for x in ("std","half","ppr")}, m=dict(std=7.,half=9.,ppr=11.), slot=1)

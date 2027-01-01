@@ -1,8 +1,9 @@
 """PropLine: every betting line the app uses, from sportsbooks and from the Kalshi exchange, in one request for all games. Needs the PROPLINE_KEY repository secret.
 Their terms (read December 30, 2026) allow showing prices in an app, public pages included, and keeping your own records, but not publishing the data in bulk. So no price is ever saved in this repository:
-it holds forecasts only. The app gets each source's main line for one player at a time, when a stat is tapped (breakdown.py). Records for testing go to a separate private repository, which collects its own.
+it holds forecasts only. The app gets each source's main line for one player at a time, when a stat is tapped (breakdown.py). Every answer is also kept for testing, in a separate private repository (record.py).
 The key travels in a header, never in a web address, so it can't end up in an error message or a log."""
 import datetime as dt, gzip, json, time, urllib.request, urllib.error
+import record
 from common import key as key_
 
 BASE = "https://api.prop-line.com/v1/sports/football_nfl"
@@ -38,7 +39,7 @@ def call(path, key, log):
             r = urllib.request.urlopen(urllib.request.Request(BASE+path, headers={"X-API-Key":key,"User-Agent":"gridline/1.0","Accept":"application/json","Accept-Encoding":"gzip"}), timeout=60)
             left = r.headers.get("X-Daily-Remaining")
             if left: log["propline_requests_left"] = int(left)
-            time.sleep(.3); b = r.read(); return json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b)
+            time.sleep(.3); b = r.read(); d = json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b); record.keep(path, d); return d
         except urllib.error.HTTPError as e:
             if e.code in (400, 401, 403, 404) or i == 2: raise RuntimeError(f"PropLine answered {e.code}") from None      # "from None": no request details in the log
             time.sleep(min(30, float(e.headers.get("Retry-After") or 3*(i+1))))

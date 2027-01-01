@@ -28,6 +28,7 @@ jobs:
         with: { path: state, key: "state2-none-${{ github.run_id }}", restore-keys: "state2-" }
       - name: Refresh
         id: r
+        env: { RECORD_DIR: /tmp/rec, ODDS_TOKEN: "${{ secrets.ODDS_TOKEN }}" }
         run: |
           # The app asks for the file named after the current minute. GitHub keeps serving an old copy of a file for five minutes, but never of a name it hasn't seen. The names run nine minutes ahead, in case a refresh is late.
           push() { [ -f live.json ] || return 0; rm -rf /tmp/l; mkdir /tmp/l; cp live.json /tmp/l/; m=$(( $(date +%s)/60 )); for k in $(seq -2 9); do cp live.json /tmp/l/$((m+k)).json; done; ( cd /tmp/l; git init -q -b live; git add .; git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Live odds $(date -u +%FT%RZ)"; git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" live ); }
@@ -36,12 +37,18 @@ jobs:
             t0=$(date +%s); rm -f live.json; : > /tmp/o
             if GITHUB_OUTPUT=/tmp/o python pipeline/live.py; then bad=0; push || true; else bad=$((bad+1)); echo "Refresh failed ($bad in a row)"; [ $bad -ge 5 ] && { echo "$last" >> $GITHUB_OUTPUT; exit 1; }; sleep 45; continue; fi; last=$(grep '^next=' /tmp/o || true)
             if grep -q '^full=1' /tmp/o && [ $((t0-update)) -ge 900 ]; then gh workflow run update.yml --ref main && update=$t0 || true; fi
+            [ $((i%30)) = 0 ] && { timeout 100 bash pipeline/keep.sh || true; }      # PropLine's answers, to the private repository
             grep -q '^next=live' /tmp/o || break                                   # no game on or about to start
             if [ -n "$nextrun" ]; then case "$(gh run view $nextrun --json status --jq .status || true)" in in_progress|completed) echo "Handed over to $nextrun"; break;; esac
             elif [ "${{ steps.t.outputs.timer }}" = 1 ] && [ $((t0-begun)) -ge 3000 ]; then gh workflow run live.yml --ref main -f wait=now || true; sleep 10; nextrun=$(gh run list --workflow live.yml --limit 10 --json databaseId,status --jq "[.[]|select(.status!=\"completed\" and .databaseId!=$GITHUB_RUN_ID)][0].databaseId // empty" || true); fi
             e=$(sed -n 's/^every=//p' /tmp/o | tail -1); s=$((${e:-240}-$(date +%s)+t0)); [ $s -gt 0 ] && sleep $s || true
           done
           echo "$last" >> $GITHUB_OUTPUT
+      - name: Keep PropLine's answers in the private repository
+        if: always()
+        continue-on-error: true
+        env: { RECORD_DIR: /tmp/rec, ODDS_TOKEN: "${{ secrets.ODDS_TOKEN }}" }
+        run: bash pipeline/keep.sh
       - name: Start the next one
         if: always() && steps.t.outputs.timer == '1'
         run: |

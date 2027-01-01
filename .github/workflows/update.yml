@@ -22,8 +22,13 @@ jobs:
       - name: Save odds and rebuild
         id: run
         continue-on-error: true
-        env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
+        env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}", RECORD_DIR: /tmp/rec }
         run: python pipeline/run.py
+      - name: Keep PropLine's answers in the private repository
+        if: always()
+        continue-on-error: true
+        env: { RECORD_DIR: /tmp/rec, ODDS_TOKEN: "${{ secrets.ODDS_TOKEN }}" }
+        run: bash pipeline/keep.sh
       - if: steps.run.outcome == 'success' && steps.run.outputs.skip != '1'
         uses: actions/cache/save@v4
         with: { path: state, key: "state2-${{ github.run_id }}-${{ github.run_attempt }}" }

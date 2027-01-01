@@ -234,20 +234,21 @@
     return { L, masks, ps, av };
   }
   /* g: {slots, starters (id or null per slot), opp: [ids], avail: time -> [ids], base: [mean, variance] when there is no opponent}; W: kickoff windows; P: id -> player */
+  /* P[i].un: his forecast is a stand-in, because he sat out and none was saved. Until the news was out, starting him isn't judged and he is never the better choice */
   function decisions(g, W, P, C, cap = 40000) {
     const my = g.starters, bad = new Map(), used = new Map(), holes = my.filter(i => i == null).length; let hole = 0;
     for (const t of W) {
       const lockd = my.filter(i => i != null && P[i].ko != null && opens(P[i], W) < t), openSlots = g.slots.filter((s, k) => my[k] == null || !lockd.includes(my[k])), start = my.filter(i => i != null && !lockd.includes(i));
       let cand = [...new Set([...start, ...(g.avail[t] || [])])].filter(i => P[i] && (P[i].ko == null || opens(P[i], W) >= t)), S = new Map(), st = i => { if (!S.has(i)) S.set(i, seen(P[i], t)); return S.get(i); };
-      cand = cand.filter(i => start.includes(i) || st(i).mean > 0); const now = i => P[i].ko != null && opens(P[i], W) === t; if (!cand.some(now) || !openSlots.length) continue;
+      const open_ = i => P[i].un && st(i).mean > 0; cand = cand.filter(i => start.includes(i) || st(i).mean > 0 && !open_(i)); const now = i => P[i].ko != null && opens(P[i], W) === t; if (!cand.some(now) || !openSlots.length) continue;
       const { L, masks, ps } = tries(mixes(openSlots), cand, start, lockd, g, st, P, C, cap);
       const bit = i => 1 << L.indexOf(i), K = L.filter(now).reduce((a, i) => a | bit(i), 0), D = start.filter(now).reduce((a, i) => a | bit(i), 0), cnt = x => { let k = 0; while (x) { x &= x - 1; k++; } return k; };
-      let top_ = -1; for (const p of ps) if (p > top_) top_ = p; let O = 0, diff = 99, pO = -1; ps.forEach((p, k) => { if (p < top_ - TOL) return; const d = cnt((masks[k] ^ D) & K); if (d < diff || (d === diff && p > pO)) { diff = d; O = masks[k]; pO = p; } });
+      const U = start.filter(i => L.includes(i) && open_(i)).reduce((a, i) => a | bit(i), 0), may = k => (masks[k] & U) === U; let top_ = -1; ps.forEach((p, k) => { if (p > top_ && may(k)) top_ = p; }); let O = 0, diff = 99, pO = -1; ps.forEach((p, k) => { if (p < top_ - TOL || !may(k)) return; const d = cnt((masks[k] ^ D) & K); if (d < diff || (d === diff && p > pO)) { diff = d; O = masks[k]; pO = p; } });
       if (!diff) continue; const ids = x => L.filter((_, k) => x >> k & 1), act = start.reduce((a, i) => a | bit(i), 0), extra = ids(D & ~O), miss = ids(O & K & ~D), later = ids(O & ~act & ~K), spot = ids(act & ~O & ~K), same = (a, L_) => L_.find(b => P[b].pos === P[a].pos), cut = (a, x) => a.splice(a.indexOf(x), 1), pairs = [];
       for (const s of extra.slice()) { const o = same(s, miss); if (o) { pairs.push([s, o]); cut(extra, s); cut(miss, o); } } while (extra.length && miss.length) pairs.push([extra.shift(), miss.shift()]);
       for (const s of extra) { const o = same(s, later) ?? later[0]; if (o != null) { pairs.push([s, o]); cut(later, o); } } for (const o of miss) { const s = same(o, spot) ?? spot[spot.length - 1]; pairs.push([s ?? null, o]); if (s != null) cut(spot, s); }
       for (const [s, o] of pairs) {
-        const yes = s != null && now(s) ? bit(s) : 0, no = bit(o); let b = -1; masks.forEach((x, k) => { if ((x & yes) === yes && !(x & no) && ps[k] > b) b = ps[k]; }); const loss = b < 0 ? top_ : top_ - b, key = s ?? 'hole' + hole; if (s == null && hole >= holes) continue;
+        const yes = s != null && now(s) ? bit(s) : 0, no = bit(o); let b = -1; masks.forEach((x, k) => { if ((x & yes) === yes && !(x & no) && may(k) && ps[k] > b) b = ps[k]; }); const loss = b < 0 ? top_ : top_ - b, key = s ?? 'hole' + hole; if (s == null && hole >= holes) continue;
         const r = { s, o, t, loss, sm: s == null ? 0 : st(s).mean, om: st(o).mean }, old = [bad.get(key), used.get(o)].filter(Boolean); if (old.some(x => x.loss >= loss)) continue;
         old.forEach(x => { bad.delete(x.key); used.delete(x.o); }); r.key = key; bad.set(key, r); used.set(o, r); if (s == null) hole++;
       }

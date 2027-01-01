@@ -59,12 +59,15 @@ def spread(q):
 
 def weeks(files, A, snaps, G, out):
     """Every finished week's locked forecasts in short form, for the League tab: who the best lineup was, going by what was known at kickoff.
-    pl: id -> [name, pos]; ko: week -> team -> kickoff; vw: week -> earlier kickoff -> id -> [points, step, spread] as in views.py; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost, average passing, rushing and receiving yards and touchdowns, th for kickers and defenses (kdst.py)]"""
+    pl: id -> [name, pos]; ko: week -> team -> kickoff; vw: week -> earlier kickoff -> id -> [points, step, spread] as in views.py; sc: week -> id -> a row like wk's for someone who sat out and had no saved forecast, from the app's model, with 1 at the end if he was ruled out beforehand; wk: week -> id -> [team, opp, slot, played, averages by scoring, spreads by scoring, average interceptions, average fumbles lost, average passing, rushing and receiving yards and touchdowns, th for kickers and defenses (kdst.py)]"""
+    SC = json.load(open("data/scratches.json")) if os.path.exists("data/scratches.json") and "/2026-" in "".join(files).replace(os.sep, "/") else {}; sc = {}      # research/scratches.py: who sat out a week of 2026 and had no saved forecast
     pl, wk, season, rec, kos, vw, D = {}, {}, None, {}, {}, {}, [json.load(open(f)) for f in sorted(files)]
     for d in D:
         for p in d["players"]:
             if (p.get("stats") or {}).get("rec") is not None: rec.setdefault(p["id"], []).append(p["stats"]["rec"])
+    last = {}                                             # id -> (name, position, team) as last listed
     for d in D:
+        for p in d["players"]: last[p["id"]] = (p["name"], p["pos"], p["team"])
         s, w = d["season"], d["week"]; g = G[(G.season==s)&(G.week==w)&(G.game_type=="REG")]; season = s
         a = A[(A.season==s)&(A.week==w)]
         if g.empty or g.home_score.isna().any() or not {p["team"] for p in d["players"]} <= set(a.team): continue      # not over yet, or box scores still missing
@@ -79,6 +82,13 @@ def weeks(files, A, snaps, G, out):
             pl[p["id"]] = [p["name"], p["pos"]]
             T[p["id"]] = [p["team"], p["opp"], p.get("slot") or 1, int(p["pos"]=="DST" or k in on or (k, p["pos"]) in box), [round(float(v),2) for v in m], [round(spread(p["q"].get(x) or p["q"]["half"]),2) for x in F],
                           None if st.get("ints") is None else round(st["ints"],2), None if st.get("fum") is None else round(st["fum"],3), None if "pass_yds" not in st and "rec_yds" not in st else [round(st.get(x) or 0) for x in ("pass_yds","rush_yds","rec_yds")]+[round(st.get("tds") or 0, 2)]]+([p["th"]] if p.get("th") else [])
+        opp = {p["team"]: p["opp"] for p in d["players"]}
+        for i in {i for L in V.values() for i in L}-set(T):      # had a forecast earlier in the week and was then taken off the list: he sat out, but at the time he counted
+            if i not in last or last[i][2] not in opp: continue
+            n, pos, tm = last[i]; a, b, sd = [L[i] for t, L in sorted(V.items()) if i in L][-1]; m = [a, a+b] if pos == "QB" else [a] if pos in ("K","DST") else [a-b, a, a+b]
+            k = "dst"+tm if pos == "DST" else key(n); pl[i] = [n, pos]; T[i] = [tm, opp[tm], 9, int(k in on or (k, pos) in box), [round(float(x), 2) for x in m], [sd]*len(m), None, None, None]
+        X = {i: v for i, v in SC.get(str(w), {}).items() if i not in T and v[2] in opp}
+        if X: sc[w] = {i: [v[2], v[3], 9, 0, [v[4][k] for k in (["p4","p6"] if v[1] == "QB" else ["std","half","ppr"])], [v[5][k] for k in (["p4","p6"] if v[1] == "QB" else ["std","half","ppr"])], v[6].get("ints"), v[6].get("fum"), [round(v[6].get(k) or 0) for k in ("pass_yds","rush_yds","rec_yds")]+[round(v[6].get("tds") or 0, 2)], None, v[7]] for i, v in X.items()}; pl.update({i: [v[0], v[1]] for i, v in X.items() if i not in pl})
         depth = {}
         for i in sorted(T, key=lambda i: (not T[i][3], T[i][2])): g = (T[i][0], pl[i][1]); depth[g] = T[i][2] = depth.get(g, 0)+1      # a late scratch gives up his depth spot to the next man
         near = lambda i, v: T[i][3] and abs((T[i][4]+[0,0])[{"QB":0,"K":0,"DST":0}.get(pl[i][1], 1)]-v[0]) < .15      # left out: the kickoff forecast says the same
@@ -88,4 +98,4 @@ def weeks(files, A, snaps, G, out):
             x.update({i: [0,0,0] for i in open_-set(L) if not T[i][3] and pd.Timestamp(kos[w][T[i][0]])-pd.Timestamp(t) >= pd.Timedelta(hours=3)})      # gone from the odds and never played: ruled out by then
             open_ |= set(x)
             if x: vw[w][t] = x
-    json.dump(dict(season=season, pl=pl, wk=wk, ko=kos, vw=vw), open(out,"w"), separators=(",",":")); return wk
+    json.dump(dict(season=season, pl=pl, wk=wk, ko=kos, vw=vw, **({"sc": sc} if sc else {})), open(out,"w"), separators=(",",":")); return wk
