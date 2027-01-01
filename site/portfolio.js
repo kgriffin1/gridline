@@ -1,7 +1,7 @@
 /* Lineups for several leagues at once. Runs in the worker and in Node for the tests.
    Every player gets one outcome per simulated week, and it counts in every league he's in, for me or against me, under each league's own rules. So leagues that lean on the same players win and lose together.
    This week's result in each league is worth money (leagues[i].win and .lose, in dollars). With no care for risk, each league's lineup is the one that earns the most on average.
-   Otherwise a set of lineups is scored by its certainty equivalent, -1/a x ln(average of exp(-a x dollars)). a comes from flip(): the sure amount he'd swap for a coin flip that pays $100 or nothing. More money is always better under this score, whatever a is. */
+   Otherwise a set of lineups is scored by its certainty equivalent, -1/a x ln(average of exp(-a x dollars)). a comes from flip(): the sure amount he'd swap for a coin flip that pays $1,000 or nothing. More money is always better under this score, whatever a is. */
 (function (root) {
   'use strict';
   const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.Engine, TOL = .002, POOL = 160, UQ = Array.from({ length: 101 }, (_, i) => 10 * (i === 0 ? .001 : i === 100 ? .999 : i / 100));
@@ -17,8 +17,8 @@
     const o = new Float32Array(N), d = l.win - l.lose, off = l.off || 0; for (let s = 0; s < N; s++) { const m = mine[s] - c.T[s] + off; let v = l.lose + d * (c.leg ? E.cdf((m + c.leg[0]) / c.leg[1]) : m > 0 ? 1 : m === 0 ? .5 : 0); if (c.med) v += (l.med || 0) * (mine[s] > c.med[s] ? 1 : 0); if (l.need && l.pts) { let a = 0, b = l.need.length; while (a < b) { const k = (a + b) >> 1; l.need[k] < mine[s] ? a = k + 1 : b = k; } v += l.pts * a / l.need.length; } o[s] = v; } return o;
   }
   const ce = (Z, a) => { if (!a) return avg(Z); let lo = Infinity; for (const z of Z) if (z < lo) lo = z; let t = 0; for (let s = 0; s < Z.length; s++) t += Math.exp(-a * (Z[s] - lo)); return lo - Math.log(t / Z.length) / a; };
-  /* Risk aversion a, per dollar, that makes a flip for $100 or nothing worth c for sure. $50 or more: none */
-  function flip(c) { if (c >= 50 - 1e-9) return 0; const v = a => -Math.log((1 + Math.exp(-100 * a)) / 2) / a; let lo = 1e-9, hi = 1; for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; v(m) > c ? lo = m : hi = m; } return (lo + hi) / 2; }
+  /* Risk aversion a, per dollar, that makes a flip for x dollars or nothing worth c for sure. Half of x or more: none */
+  function flip(c, x = 1000) { if (c >= x / 2 - 1e-9) return 0; const v = a => -Math.log((1 + Math.exp(-a * x)) / 2) / a; let lo = 1e-7 / x, hi = 100 / x; for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; v(m) > c ? lo = m : hi = m; } return (lo + hi) / 2; }
   const sd = Z => { const m = avg(Z); let t = 0; for (let s = 0; s < Z.length; s++) t += (Z[s] - m) ** 2; return Math.sqrt(t / Z.length); };
   /* job: { C, N, seed, leagues: [{ players: [{ key, pos, team, opp, slot, q, mean, fixed, live }], slots (open), locked, cand, current, opp: [players], rest: [[players]..] for a median game, win, lose, med, off, leg, need, pts }], a: the risk aversion to get ready for } */
   function prepare(job, say = () => { }) { // the slow part, once; what it returns answers for any a
