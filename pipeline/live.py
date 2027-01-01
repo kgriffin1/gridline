@@ -5,6 +5,7 @@ import json, os, datetime as dt
 import numpy as np, pandas as pd
 import propline, sources as S
 from common import key
+from scipy.stats import poisson
 from ladders import simulate, quantiles, fit, uncross, Negbin, PerCatch, Carries, YARDS
 
 LENGTH = 3.15                                             # hours from the scheduled kickoff to the final whistle, on average (2026)
@@ -60,7 +61,26 @@ class Ladder:
 def quotes(raw):
     """-> {(home, player key): {stat: [(n, bid, ask)]}}, open lines and the ones already won."""
     from run import NAMES
-    return {k: v[2] for k, v in propline.exchange(raw, NAMES).items()}
+    Q = {k: v[2] for k, v in propline.exchange(raw, NAMES).items()}
+    for L in Q.values():                                  # two touchdowns come with an asking price only, which isn't the same as nobody bidding
+        if "tds" in L: L["tds"] = [(n, max(propline.two(a), 0.) if n == 2 and b == 0 and 0 < a <= .6 else b, a) for n, b, a in L["tds"]]
+    return Q
+
+def reached(seen, now, others):
+    """The highest line of each stat that he has already reached. The exchange closes a line once it's reached, and then it's gone from the feed, usually without being marked as won. A count can't be
+    lost before the game ends, so a line that was there at kickoff and has vanished from below the ones still open was reached. If all of a stat's lines are gone, they were reached too, as long as the
+    feed still has other lines of his and that stat for somebody else in his game; otherwise the feed just isn't showing them.
+    seen: {stat: [lines at kickoff]}; now: {stat: {lines still shown}}; others: the stats still shown for anyone else in the game"""
+    out = {}
+    for s, K in seen.items():
+        op = now.get(s); gone = [n for n in K if n < min(op)] if op else list(K) if s in others and any(now.values()) else []
+        if gone: out[s] = max(gone)
+    return out
+
+class Past:
+    """A count whose last line he has reached, with nothing left to bet on: what he has, plus his pre-game rate over the time left"""
+    def __init__(self, n, rate): self.n, self.rate = n, max(rate, 1e-4)
+    def ppf(self, u): return self.n+poisson.ppf(np.clip(np.asarray(u, float), 0, 1-1e-9), self.rate)
 
 def shown(pos, Q, ch):
     """Our chance of each line, for his page: {stat: [the highest line already reached, [[line, chance], ...]]}, trimmed as above. The prices themselves aren't saved: this file is public."""
@@ -72,30 +92,32 @@ def shown(pos, Q, ch):
 
 def left(ko, now): return min(max(1-(pd.Timestamp(now)-pd.Timestamp(ko)).total_seconds()/3600/LENGTH, 0), 1)
 
-def forecast(p, Q, model, now):
-    """One player's in-game forecast, or None when his main stat has no usable price."""
-    pos = p["pos"]; Q = {s: uncross(L) for s, L in Q.items() if s in STATS[pos]}; q = {s: d for s, L in Q.items() if (d := Ladder(s, L)).ok}
+def forecast(p, Q, model, now, hit=None):
+    """One player's in-game forecast, or None when his main stat has no usable price. hit: {stat: the highest line he has reached}"""
+    pos = p["pos"]; hit = {s: n for s, n in (hit or {}).items() if s in STATS[pos]}; Q = {**Q, **{s: [(n, 1., 1.)]+[x for x in Q.get(s, []) if x[0] > n] for s, n in hit.items()}}; Q = {s: uncross(L) for s, L in Q.items() if s in STATS[pos]}; q = {s: d for s, L in Q.items() if (d := Ladder(s, L)).ok}
     if {"QB":"pass_yds","RB":"rush_yds"}.get(pos, "rec_yds") not in q: return None
     m0, us, w = p.get("stats") or {}, model["usage"], left(p["ko"], now); D = dict(q); got = set(D)
     if not m0: return None
     if pos != "QB" and "rec_yds" not in D: r = m0.get("rec", 0) or .02; D.setdefault("rec", Negbin(r, us["catch_r"])); D["rec_yds"] = PerCatch(min(max(m0.get("rec_yds", 0)/r, 3), 20), us["catch_shape"])
     for s in STATS[pos]:                                  # no price: the pre-game expectation still stands
-        if s in D or (s == "ints"): continue
-        m = m0.get(s, 0)
-        if s == "rec": y = D["rec_yds"].ppf((np.arange(400)+.5)/400).mean(); m = m*(y+5)/(m0.get("rec_yds", y)+5); D[s] = Negbin(m, us["catch_r"])      # catches follow the live yards
+        if s in D or (s == "ints" and not any(b >= 1 for _, b, _ in Q.get(s, []))): continue
+        m = m0.get(s, 0); h = max((n for n, b, a in Q.get(s, []) if b >= 1), default=0)
+        if h and s not in YARDS: D[s] = Past(h, m*w); got.add(s)
+        elif s == "rec": y = D["rec_yds"].ppf((np.arange(400)+.5)/400).mean(); m = m*(y+5)/(m0.get("rec_yds", y)+5); D[s] = Negbin(m, us["catch_r"])      # catches follow the live yards
         elif s == "rush_yds" and pos != "QB": D[s] = Carries(max(m, .01), us["wr_rush_if_any"])
         elif s in YARDS: D[s] = fit(s, [(max(2, round(m*.85)), .5, 1)])
         else: D[s] = fit(s, [(1, 1-np.exp(-max(m, .02)), 1)])
     D["fum"] = fit("fum", [(1, max(1-np.exp(-m0.get("fum", 0)*w), .0011), 1)])      # only fumbles still to come; ones that happened are in his live score
-    X, means = simulate(pos, D, model, n=8000, market=Q); means.pop("move"); bn, ch = means.pop("bonus"), means.pop("chance")
-    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, bn=bn, by=sorted(got), l=shown(pos, Q, ch))
+    c = {}; X, means = simulate(pos, D, model, n=8000, market=Q, shapes=c); means.pop("move"); bn, ch = means.pop("bonus"), means.pop("chance")
+    return dict(q={k: [int(round(v*10)) for v in quantiles(x)] for k, x in X.items()}, m={k: round(float(x.mean()), 2) for k, x in X.items()}, s={k: round(v[0], 2) for k, v in means.items()}, bn=bn, by=sorted(got), l=shown(pos, Q, ch), c={s: c[s] for s in STATS[pos] if s in got and s in c})
 
-def build(raw, players, model, now, over=()):
-    Q = quotes(raw); out = {}
+def build(raw, players, model, now, over=(), seen=lambda pid: {}):
+    from run import NAMES
+    Q = quotes(raw); N = propline.listed(raw, NAMES); out = {}
     for p in players:
         if p["pos"] not in STATS or p.get("final") or not (p["ko"] <= now) or p["team"] in over or (pd.Timestamp(now)-pd.Timestamp(p["ko"])).total_seconds() > 4.75*3600: continue
         h = p["team"] if p["home"] else p["opp"]; L = Q.get((h, key(p["name"])))
-        r = L and forecast(p, L, model, now)
+        k = (h, key(p["name"])); r = L and forecast(p, L, model, now, reached(seen(p["id"]), N.get(k, {}), {s for o, v in N.items() if o[0] == h and o != k for s in v}))
         if r: out[p["id"]] = r
     return out
 
@@ -107,6 +129,15 @@ def plan(kos, finals, now, last_full, ends=None, turned=False):
     on = any(0 <= h(k, now) < LENGTH+1 and tm not in finals for tm, k in kos.items()); nxt = min((h(now, k) for k in kos.values() if k > now), default=None); age = h(last_full, now) if last_full else 99
     full = turned or age >= .8 or (nxt is not None and nxt < .2 and age > .3)      # hourly, and once more just before a kickoff
     return on, full, "live" if on or (nxt is not None and nxt < 1) or (ends and 0 < h(now, ends) < 1) else "hourly"
+
+def kickoff_lines(pid):
+    """{stat: [Kalshi lines quoted at kickoff]}, from the site's own record of what each forecast rests on (breakdown.py). Kept on disk, because this runs every few minutes."""
+    f = f"/tmp/kickoff-{pid}.json"
+    if not os.path.exists(f):
+        try: d = json.loads(S.get(f"https://kgriffin1.github.io/gridline/data/src/{pid}.json", 1)[0]); v = {s: [r[0] for r in t["by"] if r[1] is not None] for s, t in d["s"].items() if t.get("by")}
+        except Exception: return {}
+        json.dump(v, open(f, "w"))
+    return json.load(open(f))
 
 def published():
     """When the live site was last rebuilt, and for which week. This job can run for an hour, so its own copy of the data goes out of date."""
@@ -123,7 +154,7 @@ def main():
     season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
     at, shows = published(); on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", at) or None, week_end([pd.Timestamp(k) for k in kos.values()]).strftime("%Y-%m-%dT%H:%MZ"), shows is not None and shows < week)
     if on:
-        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); log = {}; out = build(propline.fetch(key_, log, "kalshi") if key_ else [], d.get("players", []), json.load(open("data/model.json")), now); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
+        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); log = {}; out = build(propline.fetch(key_, log, "kalshi") if key_ else [], d.get("players", []), json.load(open("data/model.json")), now, seen=kickoff_lines); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
     print(dict(games_on=on, full_update=full, next=wait)); output(f"full={int(full)}"); output(f"next={wait}")
 
 if __name__ == "__main__": os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); main()

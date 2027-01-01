@@ -76,9 +76,27 @@ def exchange(raw, names, book="kalshi"):
                 if (b, a) != (0., 1.): out.setdefault((hm, key_(who)), (aw, who, {}))[2].setdefault(st, []).append((n, b, a))
     return out
 
+def listed(raw, names, book="kalshi"):
+    """Which full-game lines the exchange still shows, whatever their price or state: {(home, player key): {stat: {n, ...}}}"""
+    out = {}
+    for ev in raw:
+        hm = names.get(ev.get("home_team"))
+        for m in (m for bk in ev.get("bookmakers", []) if bk.get("key") == book for m in bk.get("markets", [])) if hm else ():
+            st = STAT.get(m.get("key"))
+            if not st or m.get("period") or m.get("team"): continue
+            for o in m.get("outcomes", []):
+                who, pt = o.get("description") or m.get("description"), o.get("point")
+                if m["key"] in YESNO: pt = YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
+                if who and pt is not None: out.setdefault((hm, key_(who)), {}).setdefault(st, set()).add(int(pt)+1)
+    return out
+
 def usable(b, a):
     """Is an exchange quote tight enough to say something?"""
     return not (b is None or a is None or a <= 0 or a > 1 or a < b) and a-b <= min(.15, max(.04, .5*min((a+b)/2, 1-(a+b)/2)))
+
+def two(a):
+    """Only the asking price is passed on for two touchdowns. The bid that puts the middle where it usually sits below the ask (1,521 quotes)"""
+    return 2*max(a-.0125, .72*a)-a
 
 def rows(X):
     """exchange() -> rows like the ones from quotes(). A set of lines needs one near the middle: with only far-out ones left the fit would be guesswork, so the stat is dropped."""
@@ -86,7 +104,7 @@ def rows(X):
     for (hm, _), (aw, who, D) in X.items():
         for st, L in D.items():
             q = [(n, b, a) for n, b, a in L if usable(b, a)]
-            if st == "tds": q = [x for x in q if x[0] != 2 or x[1] > 0]+[(2, 2*max(a-.0125, .72*a)-a, a) for n, b, a in L if n == 2 and b == 0 and a <= .6]      # only the asking price is passed on for two touchdowns: the middle sits this far below it (1,521 quotes)
+            if st == "tds": q = [x for x in q if x[0] != 2 or x[1] > 0]+[(2, two(a), a) for n, b, a in L if n == 2 and b == 0 and a <= .6]      # only the asking price is passed on for two touchdowns: the middle sits this far below it (1,521 quotes)
             if st == "tds" or any(.2 <= (b+a)/2 <= .8 for _, b, a in q): out += [dict(away=aw, home=hm, player=who, stat=st, n=n, p=(b+a)/2, w=1/(a-b+.01), bid=b, ask=a, book="Kalshi") for n, b, a in q]
     return out
 
