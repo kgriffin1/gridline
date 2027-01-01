@@ -1,0 +1,39 @@
+name: Probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd pipeline && python3 - <<'P'
+          # Statuses only: no price is printed
+          import os,collections,propline as L
+          raw=L.fetch(os.environ["PROPLINE_KEY"].strip(),{},None)
+          ev=[e for e in raw if "Ravens" in (e.get("home_team") or "")+(e.get("away_team") or "") and "Bengals" in (e.get("home_team") or "")+(e.get("away_team") or "")]
+          for e in ev:
+              print({k:(v if not isinstance(v,(list,dict)) else type(v).__name__) for k,v in e.items()})
+              books=collections.Counter()
+              for b in e["bookmakers"]:
+                  dec=collections.Counter((m["key"],o.get("decided")) for m in b["markets"] for o in m.get("outcomes",[]) if o.get("decided")); books[b["key"]]=dict((f"{k[0]}:{k[1]}",v) for k,v in dec.items())
+              print({k:v for k,v in books.items() if v})
+              seen=0
+              for b in e["bookmakers"]:
+                  if b["key"]!="kalshi": continue
+                  for m in b["markets"]:
+                      for o in m.get("outcomes",[]):
+                          w=(o.get("description") or m.get("description") or "")
+                          if not seen: print("outcome fields",sorted(o),"market fields",sorted(m)); seen=1
+                          if any(x in w for x in("Chase, ","Ja'Marr","Henry","Joe Burrow","Higgins")) and m["key"] in L.STAT:
+                              print(w,"|",m["key"],o.get("name"),o.get("point"),"decided",o.get("decided"),"suspended",bool(m.get("suspended_at")),"period",m.get("period"),"has price",bool(o.get("price_decimal") or o.get("price")),"lag",round(L.lag(o,m)),"upd",str(m.get("last_update"))[11:19],"seen",str(o.get("last_seen_at"))[11:19])
+              for b in e["bookmakers"]:
+                  if b["key"]=="kalshi": continue
+                  for m in b["markets"]:
+                      if "td" in m["key"]:
+                          for o in m.get("outcomes",[]):
+                              w=(o.get("description") or m.get("description") or "")
+                              if "Chase" in w or "Henry" in w: print("BOOK",b["key"],w,m["key"],o.get("name"),o.get("point"),o.get("decided"),bool(m.get("suspended_at")),round(L.lag(o,m)))
+          P
