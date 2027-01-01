@@ -2,7 +2,7 @@
 Their terms (read December 30, 2026) allow showing prices in an app, public pages included, and keeping your own records, but not publishing the data in bulk. So no price is ever saved in this repository:
 it holds forecasts only. The app gets each source's main line for one player at a time, when a stat is tapped (breakdown.py). Every answer is also kept for testing, in a separate private repository (record.py).
 The key travels in a header, never in a web address, so it can't end up in an error message or a log."""
-import datetime as dt, gzip, json, time, urllib.request, urllib.error
+import datetime as dt, gzip, json, re, time, urllib.request, urllib.error
 import record
 from common import key as key_
 
@@ -121,6 +121,12 @@ def alive(L, ko, now):
     seen, moved = [x for o in L if (x := t(o.get("last_seen_at")))], [x for o in L if (x := t(o.get("last_change_at")))]
     return bool(seen and moved) and ago(max(seen)) <= FRESH and max(moved) > t(ko) and ago(max(moved)) <= MOVED
 
+# "50+ Receiving Yards": ladders priced on one side only. During a game they are often all a book has left up (DraftKings at the Cotton Bowl, January 1, 2027), and each book's cut on them is steady: the power
+# that makes the ladder agree with the same book's two-sided line, from 1,854 props on January 1, 2027. Eight in ten lie within .03. BetMGM's (1.23) ran from 1.18 to 1.34, too loose to use. Read live only.
+# Rungs above 65% are left out: this takes too little off them, 3 to 5 points against Kalshi, where the rest came within 1.2.
+LADDER = {"draftkings":1.09,"fanduel":1.11,"fanatics":1.12,"bovada":1.14}
+RUNG = re.compile(r"(\d+)\+ ")
+
 def american(i): return round(100/i-100) if i <= .5 else -round(100*i/(1-i))
 
 def quotes(raw, names, detail=None, now=None, live=False):
@@ -140,7 +146,7 @@ def quotes(raw, names, detail=None, now=None, live=False):
         for bk in ev.get("bookmakers", []):
             dfs = bk.get("key") in SKIP
             if dfs and bk["key"] != "underdog" or live and bk.get("pregame_only"): continue
-            L, gone, raw_ = {}, set(), {}
+            L, gone, raw_, rungs, seen_ = {}, set(), {}, {}, {}
             for m in bk.get("markets", []):
                 st = STAT.get(m.get("key"))
                 if st and m.get("suspended_at") and not dfs and not m.get("period") and not m.get("team"): gone.update((o.get("description") or m.get("description"), st) for o in m.get("outcomes", []))
@@ -148,12 +154,21 @@ def quotes(raw, names, detail=None, now=None, live=False):
                 if not st or m.get("period") or m.get("suspended_at") or m.get("team"): continue                       # full game, open lines only
                 for o in m.get("outcomes", []):
                     pt, pr, nm = o.get("point"), o.get("price"), str(o.get("name", "")).lower(); side = "o" if nm in ("over","yes") else "u" if nm in ("under","no") else None
+                    if live and side is None and bk["key"] in LADDER and m["key"] not in YESNO and (r := RUNG.match(nm)) and pr and abs(pr) >= 100 and lag(o, m) <= 60:
+                        who = (o.get("description") or m.get("description"), st); rungs.setdefault(who, {})[int(r[1])] = implied(pr); seen_.setdefault(who, []).append(o)
                     if m["key"] in YESNO: pt = YESNO[m["key"]]-.5 if pt is None or pt < 1 else pt
                     if pt is None or not pr or abs(pr) < 100 or side is None: continue
                     if lag(o, m) > 60: gone.add((o.get("description") or m.get("description"), st)); continue   # pulled by the book
                     n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1               # "50+" is 50 or more; over 49.5 is too
                     who = (o.get("description") or m.get("description"), st); L.setdefault(who, {}).setdefault(n, {})[side] = implied(pr); raw_.setdefault(who, []).append(o)
-            if live: L = {k: v for k, v in L.items() if alive(raw_[k], ev.get("commence_time"), now)}
+            if live:
+                L = {k: v for k, v in L.items() if alive(raw_[k], ev.get("commence_time"), now)}; rungs = {k: v for k, v in rungs.items() if k[0] and alive(seen_[k], ev.get("commence_time"), now)}
+                for (pl, st), d in rungs.items():
+                    f = {n: q for n, i in d.items() if .02 < (q := i**LADDER[bk["key"]]) <= .65}
+                    if not f: continue
+                    at = min(f, key=lambda n: abs(f[n]-.5)); gone.discard((pl, st)); note(hm, pl, st, bk["key"], n=at, o=american(d[at]), p=f[at])
+                    for n, p in f.items():
+                        if len(L.get((pl, st), {}).get(n, {})) < 2: acc.setdefault((aw, hm, pl, st, n), []).append((True, p, SAME.get(bk["key"], bk["key"])))
             for pl, st in gone-set(L): note(hm, pl, st, bk["key"], why=GONE)
             for (pl, st), d in L.items():
                 g = {n: fair(v["o"], v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}; two = {n: d[n]["o"]**k for n, k in g.items()}
