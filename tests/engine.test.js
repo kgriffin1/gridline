@@ -170,3 +170,10 @@ console.log('ok');
   const last = W.length - 1, a = p('a', 'WR', 0), x = p('x', 'WR', last, out), e = p('e', 'RB', 0), l = p('l', 'RB', last), m = p('m', 'WR', last);
   assert(!f(['a', 'l'], [a, l, e])); assert(f(['a', '0'], [a, e])); assert(!f(['a', 'x'], [a, x, e])); assert(f(['a', 'x'], [a, x, l])); assert(!f(['x', 'a'], [a, x, l])); assert(f(['x', 'm'], [x, m, l]));      // nobody left to swap in; somebody was; the spot doesn't fit; it does once another starter moves
   console.log('late scratches in the wins test ok'); }
+// 10. trade value chart
+{ const T = require('../site/trade.js'), W = [10, 11, 12], plays = Object.fromEntries('ABCDEFGH'.split('').map(t => [t, { 10: true, 11: true, 12: true }])), players = [], mk = (pos, m) => players.push({ pos, m, team: 'ABCDEFGH'[players.length % 8], gone: 0 }) - 1;
+  const teams = [0, 1, 2, 3].map(t => [mk('QB', 17 + t), mk('RB', 12 + t), mk('RB', 7), mk('WR', 12), mk('WR', 7.5)]), star = mk('RB', 22), ok = mk('RB', 13), bum = mk('RB', 3), fa = [star, ok, bum]; teams[0].push(star); fa.shift(); teams[1].push(mk('K', 8));
+  const job = { weeks: W, slots: ['QB', 'RB', 'WR', 'FLEX'], players, teams, fa, opp: W.map((_, w) => w % 2 ? [1, 0, 3, 2] : [2, 3, 0, 1]), plays, rep: { QB: 12, RB: 6, WR: 6, TE: 4 } }, c = T.chart(job), v = new Map(c.list.map(x => [x.i, x]));
+  assert(c.list[0].i === star && v.get(star).v > 1.6 * v.get(ok).v && v.get(ok).v > .05 && v.get(bum).v < 0 && v.get(bum).v > -.05 && c.list.every(x => x.by.length === 4 && Math.abs(x.v - x.by.reduce((a, b) => a + b) / 4) < 1e-12) && !c.list.some(x => players[x.i].pos === 'K'));
+  const w = T.world(job, 400, 17), won = (t, r) => T.sum(T.odds(w, t, T.lineup(w, r))); assert(Math.abs(v.get(star).by[0] - (won(0, teams[0]) - won(0, teams[0].filter(i => i !== star)))) < 1e-9);      // to his own team he's worth what they'd lose
+  const best = Math.max(...teams[2].map(d => won(2, teams[2].filter(i => i !== d).concat(star)))) - won(2, teams[2]); assert(v.get(star).by[2] <= best + 1e-9 && v.get(star).by[2] > best - .03); console.log('trade values ok'); }

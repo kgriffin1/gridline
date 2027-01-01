@@ -117,5 +117,13 @@
   }
   /* One claim in full, with every other player who could be dropped for him */
   function pickup(job, a, add, drop) { const S = futures(job), w_ = world(job, S), can = droppable(job, a), k = job.wk, [x, p] = live(job, add, drop), W = job.weeks.length, r = analyze(job, a, null, drop == null ? [] : [drop], [add], S, x), A = r.a; if (k) { A.before.unshift(k.before); A.after.unshift(k.before + x); A.gain += x; A.range = A.range.map(v => v + x); A.pts = [k.pts, p].map((v, i) => (v + (W ? A.pts[i] * W : 0)) / (W + 1)); } return { ...r, alts: order(job)(can.map(i => [i, claim(w_, a, add, i)])) }; }
-  const api = { season, ladder, waivers, pickup, droppable, world, lineup, odds, gains, analyze, find, rosters, spread, DRIFT, SPREAD, sum }; if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Trade = api;
+  /* The trade value chart: what each player would add to an average team. He joins every roster in turn and that team drops whoever it would miss least, so a deal that sends more players than it gets back has its cost built in.
+     For the team that already has him, it's what they'd lose without him. Opponents' rosters stay as they are. Returns per player the average (v) and every team's own figure (by), in expected wins over job.weeks. */
+  function chart(job, say = () => { }, opt = {}) {
+    const P = job.players, W = job.weeks.length, w_ = world(job, opt.S || Math.min(400, Math.max(120, Math.round(2400 / W))), 17), val = (t, r) => sum(odds(w_, t, lineup(w_, r))), base = job.teams.map((_, t) => sum(odds(w_, t, w_.line[t]))), skill = i => P[i].pos in PI;
+    const spare = job.teams.map((r, t) => { const c = r.filter(i => skill(i) && !P[i].ir).sort((x, y) => vor(job, x) - vor(job, y)).slice(0, 5); let b = null, bv = -Infinity; for (const i of c) { const v = val(t, r.filter(j => j !== i)); if (v > bv + 1e-4) { bv = v; b = i; } } return r.filter(i => i !== b); });
+    const ids = [...new Set([...job.teams.flat(), ...(job.fa || [])])].filter(skill), out = ids.map((i, k) => { const by = job.teams.map((r, t) => r.includes(i) ? base[t] - val(t, r.filter(j => j !== i)) : val(t, spare[t].concat(i)) - base[t]); if (k % 8 === 0) say('Trying every player on every team', k / ids.length); return { i, v: by.reduce((a, b) => a + b, 0) / by.length, by }; });
+    return { list: out.sort((x, y) => y.v - x.v), W };
+  }
+  const api = { chart, season, ladder, waivers, pickup, droppable, world, lineup, odds, gains, analyze, find, rosters, spread, DRIFT, SPREAD, sum }; if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Trade = api;
 })(typeof self !== 'undefined' ? self : this);
