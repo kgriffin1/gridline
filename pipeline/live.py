@@ -1,5 +1,5 @@
 """In-game forecasts. The Kalshi exchange keeps trading full-game totals while a game is on, so its prices (read through PropLine) already include what a player has done, the score, the
-time left and injuries. Runs every five minutes during games (live.yml) and writes live.json to the "live" branch, which the app reads.
+time left and injuries. Runs every minute during games (live.yml) and writes live.json to the "live" branch, which the app reads.
 Nothing here touches the pre-game forecasts: those stay locked at kickoff."""
 import json, os, datetime as dt
 import numpy as np, pandas as pd
@@ -124,11 +124,23 @@ def build(raw, players, model, now, over=(), seen=lambda pid: {}):
 def plan(kos, finals, now, last_full, ends=None, turned=False):
     """What to do now. kos: {team: kickoff}; finals: teams whose game is over; last_full: time of the last full update.
     ends: when this week gives way to the next; turned: it just did, and the site still shows the old one.
-    -> (games on now?, run a full update?, wait before looking again: "live" (5 minutes), "hourly" or None when the season is over)"""
+    -> (games on now?, run a full update?, wait before looking again: "live" (soon), "hourly" or None when the season is over)"""
     t = pd.Timestamp; h = lambda a, b: (t(b)-t(a)).total_seconds()/3600
     on = any(0 <= h(k, now) < LENGTH+1 and tm not in finals for tm, k in kos.items()); nxt = min((h(now, k) for k in kos.values() if k > now), default=None); age = h(last_full, now) if last_full else 99
     full = turned or age >= .8 or (nxt is not None and nxt < .2 and age > .3)      # hourly, and once more just before a kickoff
     return on, full, "live" if on or (nxt is not None and nxt < 1) or (ends and 0 < h(now, ends) < 1) else "hourly"
+
+CAP_UPDATE, SPARE = 5, 60                                 # requests one hourly update spends at most, and a cushion for updates started by hand
+def pace(left, kos, finals, now, on=True):
+    """Seconds until the next refresh. Every minute while a game is on, if today's requests allow it: each refresh spends one, and the count starts over at midnight UTC. What the hourly updates
+    need until then is set aside first. If the rest won't cover the games still to come today, the refreshes are spread out evenly, up to eight minutes apart. Every four minutes with no game on yet."""
+    if not on: return 240
+    if left is None: return 60
+    t, end = pd.Timestamp(now), pd.Timestamp(now).floor("D")+pd.Timedelta(days=1); span = []
+    for a, b in sorted((max(pd.Timestamp(k), t), min(pd.Timestamp(k)+pd.Timedelta(hours=LENGTH+.35), end)) for tm, k in kos.items() if tm not in finals):      # minutes with at least one game on, overlaps counted once
+        if b > a: span[-1:] = [(span[-1][0], max(span[-1][1], b))] if span and a <= span[-1][1] else [*span[-1:], (a, b)]
+    need = max(sum((b-a).total_seconds() for a, b in span)/60, 1); free = left-SPARE-CAP_UPDATE*np.ceil((end-t).total_seconds()/3600)
+    return int(min(max(np.ceil(4*need/max(free, 1))*15, 60), 480))
 
 def kickoff_lines(pid):
     """{stat: [Kalshi lines quoted at kickoff]}, from the site's own record of what each forecast rests on (breakdown.py). Kept on disk, because this runs every few minutes."""
@@ -152,9 +164,9 @@ def main():
     sel = in_season(g, ko, pd.Timestamp(now))
     if not sel: print("Off season."); return
     season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
-    at, shows = published(); on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", at) or None, week_end([pd.Timestamp(k) for k in kos.values()]).strftime("%Y-%m-%dT%H:%MZ"), shows is not None and shows < week)
+    log = {}; at, shows = published(); on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", at) or None, week_end([pd.Timestamp(k) for k in kos.values()]).strftime("%Y-%m-%dT%H:%MZ"), shows is not None and shows < week)
     if on:
-        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); log = {}; out = build(propline.fetch(key_, log, "kalshi") if key_ else [], d.get("players", []), json.load(open("data/model.json")), now, seen=kickoff_lines); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
-    print(dict(games_on=on, full_update=full, next=wait)); output(f"full={int(full)}"); output(f"next={wait}")
+        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); out = build(propline.fetch(key_, log, "kalshi") if key_ else [], d.get("players", []), json.load(open("data/model.json")), now, seen=kickoff_lines); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
+    every = pace(log.get("propline_requests_left"), kos, {t for t, s in sched.items() if s["final"]}, now, on); output(f"every={every}"); print(dict(games_on=on, full_update=full, next=wait, every=every)); output(f"full={int(full)}"); output(f"next={wait}")
 
 if __name__ == "__main__": os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); main()

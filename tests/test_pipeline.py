@@ -1,5 +1,5 @@
 import os, sys, json, io, gzip, tempfile, shutil; sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pipeline"))
-import numpy as np
+import numpy as np, pandas as pd
 import sources as S, ladders as L, project as P
 
 # made-up prices, (line, bid, ask)
@@ -203,6 +203,14 @@ def test_live():
     assert np.quantile(x["q"]["ppr"], .02) > 10*(12+4+3.9-2.1) and V.build(raw,[p],model,"2026-12-27T19:40Z")["1"]["s"]["tds"] < .6      # at least 2 touchdowns, 4 catches and 40 yards; without the kickoff lines there's no telling
     half = lambda a: [dict(raw[0], bookmakers=[dict(key="kalshi", markets=raw[0]["bookmakers"][0]["markets"]+[dict(key="player_2plus_td", last_update=None, outcomes=[dict(name="Yes", description="Al One", price_decimal=1/a)])])])]
     t = V.build(half(.3),[p],model,"2026-12-27T19:40Z",seen=see)["1"]; assert t["l"]["tds"][0] == 1 and .2 < t["l"]["tds"][1][0][1] < .31      # one scored, a second priced with an ask only
+    sun = {"L":"2027-10-10T13:30Z",**{f"E{i}":"2027-10-10T17:00Z" for i in range(8)},**{f"M{i}":"2027-10-10T20:25Z" for i in range(4)},"N":"2027-10-11T00:20Z"}      # a London morning, then a full Sunday
+    assert V.pace(1000-4*13-4,sun,set(),"2027-10-10T13:31Z") == 60 and V.pace(None,sun,set(),"2027-10-10T13:31Z") == 60 and V.pace(900,sun,set(),"2027-10-10T12:45Z",False) == 240
+    left, t, gaps = 944, pd.Timestamp("2027-10-10T13:30Z"), []
+    while t < pd.Timestamp("2027-10-11T00:00Z"): e = V.pace(left,sun,set(),t.strftime("%Y-%m-%dT%H:%MZ")); gaps.append(e); t += pd.Timedelta(seconds=e); left -= 1+(5/60)*(e/60)
+    assert set(gaps) == {60} and left > 200                                                # the longest day there is, hourly updates included, and it never has to slow down
+    left, t = 400, pd.Timestamp("2027-10-10T13:30Z")                                       # most of the allowance already gone: spread out, and never run dry
+    while t < pd.Timestamp("2027-10-11T00:00Z"): e = V.pace(left,sun,set(),t.strftime("%Y-%m-%dT%H:%MZ")); assert 60 <= e <= 480; t += pd.Timedelta(seconds=e); left -= 1+(5/60)*(e/60)
+    assert left > 20 and V.pace(30,sun,set(),"2027-10-10T17:00Z") == 480
     k = {"A":"2026-12-27T18:00Z","B":"2026-12-28T01:20Z"}; assert V.plan(k,set(),"2026-12-27T19:00Z","2026-12-27T18:30Z") == (True,False,"live") and V.plan(k,{"A"},"2026-12-27T21:30Z","2026-12-27T20:30Z") == (False,True,"hourly")
     assert V.plan(k,{"A"},"2026-12-28T00:30Z","2026-12-28T00:00Z") == (False,False,"live") and V.plan(k,{"A"},"2026-12-28T01:10Z","2026-12-28T00:45Z") == (False,True,"live") and V.plan(k,{"A","B"},"2026-12-29T12:00Z",None) == (False,True,"hourly")
 
