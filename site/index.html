@@ -41,6 +41,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <h2 id="tcH">Tiers by average</h2><p class="dim">Each bar covers the middle half of outcomes, from the 25th to the 75th percentile. The dot is the average, or the median if you sort the list by it. Dashed bars with hollow dots are players without props.</p>
 <div class="seg" id="tcN" role="group" aria-label="Players to show" style="width:max-content;max-width:100%;margin-bottom:8px"></div>
 <div class="tc"><svg id="tcY" width="34" height="430" aria-hidden="true"></svg><div class="scroll" id="tcS" tabindex="0" aria-label="Tier chart, scrolls sideways"><svg id="tcC" height="430" role="img"></svg></div></div>
+<footer id="tally" class="dim sm" style="margin-top:28px;padding-top:12px;border-top:1px solid var(--line);text-align:center" hidden></footer>
 </section>
 
 <section id="p-matchup" hidden>
@@ -539,6 +540,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <tr><td>Sleeper and ESPN</td><td>Your league and live scores. From Sleeper also injuries and depth charts, once a day</td></tr>
 <tr><td>azcal/mbm-nfl, dkaps6/imtiredofthis</td><td>Archived lines for the study of sportsbook weights</td></tr>
 <tr><td>dkori/odds-derived-ff-projections</td><td>Ideas for the simulation. None of its data is used</td></tr></table></div>
+<h3 id="m-tally">The counts under the Rankings tab</h3><p>One page view is one opening of the app. Moving between tabs doesn’t add to it, but reloading does. Leagues imported counts each league the first time it’s on a device’s list, so a username with five leagues adds five, and the same league on two phones counts twice. Both are kept by <a href="https://v2.jasoncameron.dev/abacus/">Abacus</a>, a free public counter. It’s only told to add one, never your name or league, though like any website it can see your internet address. Anyone could add to the counts by hand, so read them as a rough guide.</p>
 <p>The trade tools follow the approach Fantasy God Mode describes, and expected points the one ESPN describes. Neither publishes its code, so the numbers underneath are our own.</p>
 </section>
 </section>
