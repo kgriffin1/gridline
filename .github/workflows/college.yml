@@ -1,0 +1,17 @@
+name: College test
+on: { workflow_dispatch: { inputs: { minutes: { default: "0" } } } }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env: { RECORD_DIR: /tmp/rec, ODDS_TOKEN: "${{ secrets.ODDS_TOKEN }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q -r requirements.txt
+      - env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}", M: "${{ inputs.minutes }}" }
+        run: python research/college.py "$M"
+      - if: always()
+        run: bash pipeline/keep.sh
