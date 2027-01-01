@@ -114,7 +114,9 @@
     for (const ids of job.also || []) { const q = wp(ids); if (q > res.best.p) { res.best = { ids: ids.filter(i => !locked.includes(i)), p: q }; kept = true; } } // a lineup already known to do better is kept as it is
     // On fresh draws, a lower-average pick must beat the higher-average alternative by more than noise, or the higher average starts
     for (let k = 0; k < 12 && !kept; k++) { const w = look().filter(x => x.gain < .002).sort((x, y) => x.gain - y.gain)[0]; if (!w) break; res.best.ids = res.best.ids.map(i => i === w.id ? w.over : i); res.best.p = wp([...locked, ...res.best.ids]); res.best.same = res.best.ids.every(i => current.includes(i)) && locked.length + res.best.ids.length === current.length; }
-    if (!job.fix && res.current.p > res.best.p && current.length >= full.length) res.best = { ids: current.filter(i => !locked.includes(i)), p: res.current.p, same: true }; // never worse than what is set now
+    // Never worse than what is set now, and what is set now stays unless a change is worth something: TOL of win chance, or NEAR points of average (in a lopsided matchup nothing moves the chance much)
+    const avg = ids => ids.reduce((a, i) => a + players[i].mean, 0), set_ = current.filter(i => !locked.includes(i)), ok = current.length >= full.length && set_.every(i => cand.includes(i));
+    if (!job.fix && (res.current.p > res.best.p && current.length >= full.length || ok && !kept && res.best.p - res.current.p < TOL && avg(res.best.ids) - avg(set_) < NEAR)) res.best = { ids: set_, p: res.current.p, same: true };
     const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF; res.why = look();
     res.waivers = [];
     // A new player joins the best lineup directly, or together with one more change from the bench
@@ -149,17 +151,19 @@
       his.forEach(join); const done = []; let me, t;
       for (let k = 0; k < 6; k++) {
         pool.forEach((m, i) => { done[i] ??= { m, a: avg(m), n: 0, p: 1, y: T_(m) }; const d = done[i]; for (; d.n < tg.length; d.n++) d.p = Math.min(d.p, (winp(d.y[0], tg[d.n][0]) + winp(d.y[1], tg[d.n][1])) / 2); });
-        const top_ = Math.max(...done.map(d => d.p)); me = done.filter(d => d.p > top_ - TOL).reduce((a, b) => b.a > a.a + 1e-9 ? b : a).m; t = reply(me); if (his.some(x => same(t, x))) break; his.push(t); join(t);
+        const top_ = Math.max(...done.map(d => d.p)); const near = done.filter(d => d.p > top_ - TOL), high = near.reduce((a, b) => b.a > a.a + 1e-9 ? b : a), now = near.find(d => same(d.m, current)); me = (now && high.a - now.a < NEAR ? now : high).m; t = reply(me); if (his.some(x => same(t, x))) break; his.push(t); join(t);
       }
       return { me, t };
     };
     let me = full(first), T = cur, loop = true; const mine = [me], his = [cur], has = (L, x) => L.some(y => same(x, y));
-    for (let k = 0; k < 6; k++) { const t = reply(me), m = full(solve_(t, { fa: [] })); if (!has(his, t)) his.push(t); T = t; if (same(m, me)) { loop = false; break; } me = m; if (has(mine, m)) break; mine.push(m); }
+    // The lineup set now comes first: if it's still a best answer to his best answer to it, there's nothing to change. Without this, a second pair that holds just as well could be suggested in its place, and then the first one again
+    if (current.length >= me.length) { const t = reply(current), m = full(solve_(t, { fa: [] })); if (same(m, current)) { me = current; T = t; loop = false; } else { if (!has(mine, current)) mine.push(current); if (!has(his, t)) his.push(t); } }
+    for (let k = 0; loop && k < 6; k++) { const t = reply(me), m = full(solve_(t, { fa: [] })); if (!has(his, t)) his.push(t); T = t; if (same(m, me)) { loop = false; break; } me = m; if (has(mine, m)) break; mine.push(m); }
     if (loop) { const w = safest(his, mine); me = w.me; T = w.t; }
     if (chance(me, T) > chance(me, cur)) T = cur;
     const at_ = same(T, cur), r = loop ? solve_(T, { fix: me }) : at_ ? first : solve_(T), set = current.length > 0 && !same(current, me) ? reply(current) : T; let better = null; if ((loop || !at_) && r.best.p > first.best.p) better = solve_(cur, { also: [full(r)] });
     if (r.best.p > (better || first).best.p) return { best: { ids: cur, r: null }, now: null, cur: null };
-    return { best: { ids: T, r: at_ && !loop ? null : r, loop }, now: same(set, T) ? null : { ids: set, r: same(set, cur) ? null : solve_(set) }, cur: better };
+    return { best: { ids: T, r: at_ && !loop ? null : r, loop }, now: same(set, T) ? null : { ids: set, r: same(set, cur) ? null : solve_(set, { fix: me }) }, cur: better };
   }
   /* Why is a starter with a lower average than an eligible bench player still the pick? Split the change in
      z = mean(margin) / sd(margin) into average, own spread, ties to my lineup, and ties to the opponent. */
@@ -213,7 +217,7 @@
   }
   /* Lineup decisions, judged one kickoff window at a time with only what was known then.
      p: {id, pos, team, opp, slot, ko, mean, sd, played, pts, vw: [[time, mean, sd]..]}; mean and sd are the forecast locked at his own kickoff. */
-  const H3 = 3 * 36e5, TOL = .002;                       // a game is over three hours after kickoff; win chances closer than this are a tie
+  const H3 = 3 * 36e5, TOL = .002, NEAR = .5;                       // a game is over three hours after kickoff; win chances closer than this are a tie
   function seen(p, t) {
     if (p.ko == null) return { mean: 0, sd: 0 }; if (p.ko + H3 <= t) return { mean: p.pts, sd: 0, done: 1 }; if (p.ko - t < H3) return p.played ? p : { mean: 0, sd: 0 };
     let v = null; for (const x of p.vw || []) if (x[0] <= t) v = x; return v ? { mean: v[1], sd: v[2] } : p.played ? p : { mean: 0, sd: 0 };
