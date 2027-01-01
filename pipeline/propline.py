@@ -113,10 +113,10 @@ def lag(o, m):
     """Seconds between a book's last update and the last time it showed this line; more than a minute means the line was pulled"""
     t = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")); a, b = o.get("last_seen_at"), m.get("last_update"); return (t(b)-t(a)).total_seconds() if a and b and len(a) > 16 and len(b) > 16 else 0.
 
-FRESH, MOVED = 3, 20                                      # minutes: a live line must have been on the book's board this recently, and have moved this recently
+FRESH, MOVED = 3, 5                                      # minutes: a live line must have been on the book's board this recently, and have moved this recently
 def alive(L, ko, now):
     """Is a book really quoting this player's stat during the game? Many leave their pre-game line up after kickoff, or stop updating it. L: its outcomes for him and the stat. One must have changed since
-    kickoff and lately: a live line drifts with the clock even when nothing happens. Halftime is why lately means twenty minutes."""
+    kickoff and lately: a live line drifts with the clock even when nothing happens. At halftime it stops, so Kalshi is then on its own."""
     t = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s and len(s) > 16 else None; ago = lambda x: (t(now)-x).total_seconds()/60
     seen, moved = [x for o in L if (x := t(o.get("last_seen_at")))], [x for o in L if (x := t(o.get("last_change_at")))]
     return bool(seen and moved) and ago(max(seen)) <= FRESH and max(moved) > t(ko) and ago(max(moved)) <= MOVED
@@ -134,7 +134,7 @@ def quotes(raw, names, detail=None, now=None, live=False):
     -> the same rows as rows() gives for the exchange: away, home, player, stat, n (X >= n), p, w
     detail: a dict to fill with what each book said, {(home, player key): {stat: {book: entry}}}, left-out books and the reason included.
     live: read the games in progress instead of the ones to come, and only lines that are really live (alive). now then needs its seconds"""
-    acc, det = {}, {} if detail is None else detail; slot = lambda hm, pl, st: det.setdefault((hm, key_(pl or "")), {}).setdefault(st, {})
+    acc, names_, det = {}, {}, {} if detail is None else detail; slot = lambda hm, pl, st: det.setdefault((hm, key_(pl or "")), {}).setdefault(st, {})
     def note(hm, pl, st, bk, **e):
         b = SAME.get(bk, bk); S = slot(hm, pl, st); o = S.get(b)
         if o is None or (o["why"] and not e["why"]) or (o["why"] == GONE and e["why"] != GONE):      # of two names with the same odds, keep the one that can be used
@@ -168,7 +168,7 @@ def quotes(raw, names, detail=None, now=None, live=False):
                     if not f: continue
                     at = min(f, key=lambda n: abs(f[n]-.5)); gone.discard((pl, st)); note(hm, pl, st, bk["key"], n=at, o=american(d[at]), p=f[at])
                     for n, p in f.items():
-                        if len(L.get((pl, st), {}).get(n, {})) < 2: acc.setdefault((aw, hm, pl, st, n), []).append((True, p, SAME.get(bk["key"], bk["key"])))
+                        if len(L.get((pl, st), {}).get(n, {})) < 2: acc.setdefault((aw, hm, names_.setdefault((hm, key_(pl)), pl), st, n), []).append((True, p, SAME.get(bk["key"], bk["key"])))
             for pl, st in gone-set(L): note(hm, pl, st, bk["key"], why=GONE)
             for (pl, st), d in L.items():
                 g = {n: fair(v["o"], v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}; two = {n: d[n]["o"]**k for n, k in g.items()}
@@ -179,7 +179,7 @@ def quotes(raw, names, detail=None, now=None, live=False):
                 g = max(g[min(two, key=lambda n: abs(two[n]-.5))], 1)
                 for n, v in d.items():
                     p = two.get(n, v["o"]**g if "o" in v and "u" not in v else None)
-                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, pl, st, n), []).append((n in two, p, SAME.get(bk["key"], bk["key"])))
+                    if p is not None and .02 < p < .98: acc.setdefault((aw, hm, names_.setdefault((hm, key_(pl)), pl), st, n), []).append((n in two, p, SAME.get(bk["key"], bk["key"])))
     rows = []
     for (aw, hm, pl, st, n), v in acc.items():
         two, S = any(t for t, _, _ in v), slot(hm, pl, st); g = {}

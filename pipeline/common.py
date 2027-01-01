@@ -6,7 +6,7 @@ FORMATS = {"std": 0.0, "half": 0.5, "ppr": 1.0}      # points per reception
 TEAM_FIX = {"JAC": "JAX", "LAR": "LA", "WSH": "WAS", "OAK": "LV", "SD": "LAC", "STL": "LA"}
 
 def key(name):
-    s = re.sub(r"[^a-z ]", "", str(name).lower().replace("-", " "))
+    s = re.sub(r"[^a-z ]", "", re.sub(r"\([^)]*\)", "", str(name).lower()).replace("-", " "))      # "Jalen Coker (CAR)" at some books
     s = re.sub(r"\b(jr|sr|ii|iii|iv|v)\b", "", s).replace(" ", "")
     return ALIAS.get(s, s)
 
