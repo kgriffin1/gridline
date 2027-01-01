@@ -162,3 +162,11 @@ console.log('ok');
   assert(mv({ 0: 'RB', 1: 'WR', 2: 'WR', 3: 'FLEX' }).length === 0 && mv({ 0: 'RB', 1: 'WR', 3: 'WR', 2: 'FLEX' }).length === 0); const m = mv({ 0: 'RB', 1: 'FLEX', 2: 'WR', 3: 'WR' }); assert(m.length === 1 && m[0].id === 2 && m[0].swap === 1 && m[0].to === 'FLEX' && m[0].later);
   const h = E.place([0, 1, 3], F, Q); assert(h[3] === -1 && h[0] === 0); // an open spot is the flex
   assert.deepStrictEqual(E.tidy(F, [0, 3, 1, 2], Q), [0, 1, 3, 2]); console.log('flex spots ok'); }
+// 9. wins added by following the app: nothing known only later may help it (pipeline/lineups.js)
+{ const L_ = require('../pipeline/lineups.js'), W5 = JSON.parse(require('fs').readFileSync(__dirname + '/../site/data/weeks.json')); const id = n => Object.keys(W5.pl).find(i => W5.pl[i][0] === n && (W5.sc[5][i] || W5.wk[5][i])), mo = id('DJ Moore') || id('D.J. Moore'), ot = id('Cade Otton'), T0 = Date.parse(W5.ko[5][W5.sc[5][mo][0]]);
+  const { P, W } = L_.players(W5, 5, L_.rules({ rec: 1, pass_td: 4 }), { rec: 1, pass_td: 4 }); const at = t => E.seen(P[mo], t).mean; P[ot].mean = 6; assert(P[mo].un && !P[mo].has && at(W[0]) > E.seen(P[ot], W[0]).mean && at(T0) === 0);
+  const go = ids => E.follow({ slots: ['FLEX'], ids, opp: [], base: [0, 50] }, W, P, C); assert.deepStrictEqual(go([ot]), [ot]); assert.deepStrictEqual(go([mo, ot]), []);      // it waits for Moore on Thursday, as anyone would have, and is left with nobody
+  const p = (i, pos, d, o = {}) => ({ id: i, pos, has: true, played: true, mean: 9, pts: 5, ko: W[d], ...o }), f = (s, L, slots = ['WR', 'FLEX']) => { const Q = Object.fromEntries(L.map(x => [x.id, x])); return L_.forgot({ s, p: L.map(x => x.id) }, slots.map((_, k) => k), slots, Q, W); }, out = { played: false, mean: 0, pts: 0 };
+  const last = W.length - 1, a = p('a', 'WR', 0), x = p('x', 'WR', last, out), e = p('e', 'RB', 0), l = p('l', 'RB', last), m = p('m', 'WR', last);
+  assert(!f(['a', 'l'], [a, l, e])); assert(f(['a', '0'], [a, e])); assert(!f(['a', 'x'], [a, x, e])); assert(f(['a', 'x'], [a, x, l])); assert(!f(['x', 'a'], [a, x, l])); assert(f(['x', 'm'], [x, m, l]));      // nobody left to swap in; somebody was; the spot doesn't fit; it does once another starter moves
+  console.log('late scratches in the wins test ok'); }

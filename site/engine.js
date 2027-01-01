@@ -278,6 +278,6 @@
     const T = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], d = n - 1, se = Math.sqrt(W.reduce((s, g) => s + (g[0] - m * g[1]) ** 2, 0) * n / d) / N, e = (T[d - 1] || 1.96 + 2.372 / d + 2.8 / d / d) * se; return { m, lo: m - e, hi: m + e, p: m === 0 ? 1 : pval(m / se, d), wk };
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { rng, inGame, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, duel, seat, place, tidy, moves, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, opens, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, duel, seat, place, tidy, moves, explain, winp, sum, draw, cdf, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

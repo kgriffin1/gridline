@@ -2,10 +2,10 @@
 repository gridline-odds (pipeline/keep.sh), never to this one: PropLine's terms allow keeping your own records, not publishing them.
 <season>/<yyyy-mm-dd>/<hhmmss>-<what>.json.xz holds one whole answer: odds (every book, all games), injuries, injuries-history or lineups.
 <hhmmss>-live.jsonl.xz holds about half an hour of a game day, one answer a minute. The first line has everything, and each later one has only what changed since the line before.
-changes() and replay() say how. Nothing is lost but the "last seen" times of markets that didn't change. Read one with: for at, games in record.replay(lzma.open(file, "rt"))."""
+changes() and replay() say how. Nothing is lost but the times in TIMES, for markets where nothing else changed. Read one with: for at, games in record.replay(lzma.open(file, "rt"))."""
 import datetime as dt, glob, json, lzma, os, sys
 LIVE = False                                              # live.py sets this: its answers come a minute apart
-TIMES = ("last_update", "last_seen_at")
+TIMES = ("last_update", "last_seen_at", "book_updated_at", "book_version", "liquidity_updated_at")      # these move on even when the line doesn't
 dump = lambda x: json.dumps(x, separators=(",", ":"), ensure_ascii=False)
 games = lambda d: d.get("events", d.get("data", [])) if isinstance(d, dict) else d
 
