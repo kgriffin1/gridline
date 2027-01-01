@@ -113,12 +113,21 @@ def lag(o, m):
     """Seconds between a book's last update and the last time it showed this line; more than a minute means the line was pulled"""
     t = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")); a, b = o.get("last_seen_at"), m.get("last_update"); return (t(b)-t(a)).total_seconds() if a and b and len(a) > 16 and len(b) > 16 else 0.
 
+FRESH, MOVED = 3, 20                                      # minutes: a live line must have been on the book's board this recently, and have moved this recently
+def alive(L, ko, now):
+    """Is a book really quoting this player's stat during the game? Many leave their pre-game line up after kickoff, or stop updating it. L: its outcomes for him and the stat. One must have changed since
+    kickoff and lately: a live line drifts with the clock even when nothing happens. Halftime is why lately means twenty minutes."""
+    t = lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s and len(s) > 16 else None; ago = lambda x: (t(now)-x).total_seconds()/60
+    seen, moved = [x for o in L if (x := t(o.get("last_seen_at")))], [x for o in L if (x := t(o.get("last_change_at")))]
+    return bool(seen and moved) and ago(max(seen)) <= FRESH and max(moved) > t(ko) and ago(max(moved)) <= MOVED
+
 def american(i): return round(100/i-100) if i <= .5 else -round(100*i/(1-i))
 
-def quotes(raw, names, detail=None, now=None):
+def quotes(raw, names, detail=None, now=None, live=False):
     """Two-sided prices give each book's fair chance; its one-sided alternate lines are scaled to agree with them. A book with no two-sided line for a stat is ignored.
     -> the same rows as rows() gives for the exchange: away, home, player, stat, n (X >= n), p, w
-    detail: a dict to fill with what each book said, {(home, player key): {stat: {book: entry}}}, left-out books and the reason included."""
+    detail: a dict to fill with what each book said, {(home, player key): {stat: {book: entry}}}, left-out books and the reason included.
+    live: read the games in progress instead of the ones to come, and only lines that are really live (alive). now then needs its seconds"""
     acc, det = {}, {} if detail is None else detail; slot = lambda hm, pl, st: det.setdefault((hm, key_(pl or "")), {}).setdefault(st, {})
     def note(hm, pl, st, bk, **e):
         b = SAME.get(bk, bk); S = slot(hm, pl, st); o = S.get(b)
@@ -127,11 +136,11 @@ def quotes(raw, names, detail=None, now=None):
         if bk != b and bk not in S[b]["also"]: S[b]["also"].append(bk)
     for ev in raw:
         aw, hm = names.get(ev.get("away_team")), names.get(ev.get("home_team"))
-        if started(ev, now) or not aw or not hm: continue
+        if started(ev, now) != live or not aw or not hm: continue
         for bk in ev.get("bookmakers", []):
             dfs = bk.get("key") in SKIP
-            if dfs and bk["key"] != "underdog": continue
-            L, gone = {}, set()
+            if dfs and bk["key"] != "underdog" or live and bk.get("pregame_only"): continue
+            L, gone, raw_ = {}, set(), {}
             for m in bk.get("markets", []):
                 st = STAT.get(m.get("key"))
                 if st and m.get("suspended_at") and not dfs and not m.get("period") and not m.get("team"): gone.update((o.get("description") or m.get("description"), st) for o in m.get("outcomes", []))
@@ -143,7 +152,8 @@ def quotes(raw, names, detail=None, now=None):
                     if pt is None or not pr or abs(pr) < 100 or side is None: continue
                     if lag(o, m) > 60: gone.add((o.get("description") or m.get("description"), st)); continue   # pulled by the book
                     n = int(pt) if m.get("line_type") == "milestone" and pt % 1 == 0 else int(pt)+1               # "50+" is 50 or more; over 49.5 is too
-                    L.setdefault((o.get("description") or m.get("description"), st), {}).setdefault(n, {})[side] = implied(pr)
+                    who = (o.get("description") or m.get("description"), st); L.setdefault(who, {}).setdefault(n, {})[side] = implied(pr); raw_.setdefault(who, []).append(o)
+            if live: L = {k: v for k, v in L.items() if alive(raw_[k], ev.get("commence_time"), now)}
             for pl, st in gone-set(L): note(hm, pl, st, bk["key"], why=GONE)
             for (pl, st), d in L.items():
                 g = {n: fair(v["o"], v["u"]) for n, v in d.items() if len(v) == 2 and .97 < v["o"]+v["u"] < 1.18}; two = {n: d[n]["o"]**k for n, k in g.items()}

@@ -54,7 +54,7 @@ def test_live_asks_for_every_book():
         if books is None and bad: raise TimeoutError
         return ev
     try:
-        P.fetch = fetch; bad = False; assert V.ask("k", {}) == [dict(id="1",bookmakers=[dict(key="kalshi")])] and asked == [None]
+        P.fetch = fetch; bad = False; assert V.ask("k", {}) == ev and asked == [None]
         bad = True; assert V.ask("k", {}) == ev and asked == [None, None, "kalshi"]
     finally: P.fetch, V.record.LIVE = old
 
@@ -242,6 +242,24 @@ def test_live():
     assert left > 20 and V.pace(30,sun,set(),"2027-10-10T17:00Z") == 480
     k = {"A":"2026-12-27T18:00Z","B":"2026-12-28T01:20Z"}; assert V.plan(k,set(),"2026-12-27T19:00Z","2026-12-27T18:30Z") == (True,False,"live") and V.plan(k,{"A"},"2026-12-27T21:30Z","2026-12-27T20:30Z") == (False,True,"hourly")
     assert V.plan(k,{"A"},"2026-12-28T00:30Z","2026-12-28T00:00Z") == (False,False,"live") and V.plan(k,{"A"},"2026-12-28T01:10Z","2026-12-28T00:45Z") == (False,True,"live") and V.plan(k,{"A","B"},"2026-12-29T12:00Z",None) == (False,True,"hourly")
+
+def test_live_books():
+    import live as V, propline as P
+    u = (np.arange(4000)+.5)/4000; at = "2026-12-27T19:30:30+00:00"; T = lambda m: f"2026-12-27T{19+(30+m)//60:02d}:{(30+m)%60:02d}:10.5Z"
+    def line(k, n, o, un, seen=-1, moved=-2, who="Al One"): return dict(key=k, description=who, last_update=T(seen), outcomes=[dict(name=s, point=n, price=x, last_seen_at=T(seen), last_change_at=T(moved)) for s, x in (("Over",o),("Under",un))])
+    kal = dict(key="kalshi", markets=[book("Al One","player_reception_yds",[(40,.7,.84),(50,.44,.56),(60,.22,.34)])])
+    p = dict(id="1",name="Al One",pos="WR",team="CAR",opp="PIT",home=0,ko="2026-12-27T18:00Z",final=0,stats=dict(rec=5.,rec_yds=60.,rush_yds=.5,tds=.4,fum=.02))
+    go = lambda *b, **k: V.build([dict(away_team="Carolina Panthers", home_team="Pittsburgh Steelers", commence_time="2026-12-27T18:00:00Z", live=True, bookmakers=[*([kal] if k.get("kal", 1) else []), *b])],[p],model,"2026-12-27T19:30Z",clock=at).get("1")
+    bk = lambda k, *m, **x: dict(key=k, markets=list(m), **x); Y = "player_reception_yds"; a = go(); c = lambda r, s, n: dict(r["l"][s][1])[n]
+    assert a["bk"] == [] and abs(c(a,"rec_yds",50)-.5) < .01
+    up = go(bk("draftkings",line(Y,49.5,-145,115)), bk("fanduel",line(Y,49.5,-145,115)), bk("betmgm",line(Y,49.5,-145,115))); assert up["bk"] == ["rec_yds"] and .52 < c(up,"rec_yds",50) < .54 and up["s"]["rec_yds"] > a["s"]["rec_yds"]+.5      # 56% at the books, 50% at Kalshi: about halfway
+    for stale in (line(Y,49.5,-145,115,moved=-95), line(Y,49.5,-145,115,moved=-40), line(Y,49.5,-145,115,seen=-6), line(Y,70.5,-115,-115)): r = go(bk("draftkings",stale), bk("fanduel",stale)); assert r["bk"] == [] and r["q"] == a["q"]      # left over from before kickoff; frozen; off the board; far from Kalshi, so behind by a play
+    assert go(bk("draftkings",line(Y,49.5,-145,115),pregame_only=True))["bk"] == [] and go(bk("tonybet",line(Y,49.5,-145,115)))["bk"] == []                                # a small book on its own
+    r = go(bk("draftkings",line("player_receptions",5.5,-110,-110)), bk("fanduel",line("player_receptions",5.5,-110,-110))); assert r["bk"] == ["rec"] and "rec" in r["by"] and abs(c(r,"rec",6)-.5) < .02 and r["c"]["rec"]["c"][0] < 2      # Kalshi has no line for his catches
+    r = go(bk("draftkings",line(Y,49.5,-110,-110)), bk("fanduel",line(Y,49.5,-110,-110)), kal=0); assert r["bk"] == ["rec_yds"] and abs(c(r,"rec_yds",50)-.5) < .02      # nor for anything of his
+    R = V.Rest("rec_yds",[(50,.5,1)],60.,.1,0); x = R.ppf(u); assert abs((x >= 49.5).mean()-.5) < .01 and x.min() > 30 and V.Rest("rec_yds",[(100,.3,1)],60.,.1,90).ppf(u).min() >= 90      # late on, little is left to add
+    x = V.Rest("tds",[(2,.2,1)],.5,.5,1).ppf(u); assert x.min() == 1 and abs((x >= 2).mean()-.2) < .01
+    assert not P.quotes([dict(away_team="Carolina Panthers", home_team="Pittsburgh Steelers", commence_time="2026-12-27T18:00:00Z", live=True, bookmakers=[bk("draftkings",line(Y,49.5,-145,115))])], {"Carolina Panthers":"CAR","Pittsburgh Steelers":"PIT"}, now=at)      # the pre-game forecast still never reads a game in progress
 
 def test_low_and_bunched_lines():
     u = (np.arange(4000)+.5)/4000
