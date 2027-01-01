@@ -8,6 +8,7 @@ jobs:
     env: { PROPLINE_KEY: "${{ secrets.PROPLINE_KEY }}" }
     steps:
       - uses: actions/checkout@v4
+      - run: pip install -q numpy pandas
       - run: |
           cd pipeline && python3 - <<'P'
           # Statuses only: no price is printed
