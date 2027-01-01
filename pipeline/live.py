@@ -3,7 +3,7 @@ time left and injuries. Runs every minute during games (live.yml) and writes liv
 Nothing here touches the pre-game forecasts: those stay locked at kickoff."""
 import json, os, datetime as dt
 import numpy as np, pandas as pd
-import propline, sources as S
+import propline, record, sources as S
 from common import key
 from scipy.stats import poisson
 from ladders import simulate, quantiles, fit, uncross, Negbin, PerCatch, Carries, YARDS
@@ -156,6 +156,13 @@ def published():
     try: d = json.loads(S.get(f"https://kgriffin1.github.io/gridline/data/status.json?{dt.datetime.now().timestamp():.0f}", 1)[0]); return d.get("at") or "", d.get("week")
     except Exception: return "", None
 
+def ask(key_, log):
+    """Kalshi's live lines. Every book is asked for, because that costs the same one request and all of it is kept (record.py). If that fails, Kalshi alone, which is a far smaller answer."""
+    record.LIVE = True
+    try: raw = propline.fetch(key_, log)
+    except Exception as e: print("Every book failed, asking for Kalshi alone:", type(e).__name__); return propline.fetch(key_, log, "kalshi")
+    return [dict(e, bookmakers=[b for b in e.get("bookmakers", []) if b.get("key") == "kalshi"]) for e in raw]
+
 def main():
     import state
     from project import schedule
@@ -166,7 +173,7 @@ def main():
     season, week = sel; sched = schedule(G, season, week); state.load(season, week, sched, now); d = state.read(f"data/projections/{season}-{week:02d}.json"); kos = {t: s["ko"] for t, s in sched.items()}
     log = {}; at, shows = published(); on, full, wait = plan(kos, {t for t, s in sched.items() if s["final"]}, now, max(state.read("site/data/status.json").get("at") or "", at) or None, week_end([pd.Timestamp(k) for k in kos.values()]).strftime("%Y-%m-%dT%H:%MZ"), shows is not None and shows < week)
     if on:
-        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); out = build(propline.fetch(key_, log, "kalshi") if key_ else [], d.get("players", []), json.load(open("data/model.json")), now, seen=kickoff_lines); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
+        key_ = (os.environ.get("PROPLINE_KEY") or "").strip(); out = build(ask(key_, log) if key_ else [], d.get("players", []), json.load(open("data/model.json")), now, seen=kickoff_lines); json.dump(dict(at=now, week=week, p=out), open("live.json", "w"), separators=(",", ":")); print(len(out), "players with live odds;", log.get("propline_requests_left"), "requests left today"); output("push=1")
     every = pace(log.get("propline_requests_left"), kos, {t for t, s in sched.items() if s["final"]}, now, on); output(f"every={every}"); print(dict(games_on=on, full_update=full, next=wait, every=every)); output(f"full={int(full)}"); output(f"next={wait}")
 
 if __name__ == "__main__": os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); main()

@@ -37,7 +37,7 @@ jobs:
             t0=$(date +%s); rm -f live.json; : > /tmp/o
             if GITHUB_OUTPUT=/tmp/o python pipeline/live.py; then bad=0; push || true; else bad=$((bad+1)); echo "Refresh failed ($bad in a row)"; [ $bad -ge 5 ] && { echo "$last" >> $GITHUB_OUTPUT; exit 1; }; sleep 45; continue; fi; last=$(grep '^next=' /tmp/o || true)
             if grep -q '^full=1' /tmp/o && [ $((t0-update)) -ge 900 ]; then gh workflow run update.yml --ref main && update=$t0 || true; fi
-            [ $((i%30)) = 0 ] && { timeout 100 bash pipeline/keep.sh || true; }      # PropLine's answers, to the private repository
+            [ $((i%30)) != 0 ] || timeout 900 bash pipeline/keep.sh &      # PropLine's answers, to the private repository, without holding up the next refresh
             grep -q '^next=live' /tmp/o || break                                   # no game on or about to start
             if [ -n "$nextrun" ]; then case "$(gh run view $nextrun --json status --jq .status || true)" in in_progress|completed) echo "Handed over to $nextrun"; break;; esac
             elif [ "${{ steps.t.outputs.timer }}" = 1 ] && [ $((t0-begun)) -ge 3000 ]; then gh workflow run live.yml --ref main -f wait=now || true; sleep 10; nextrun=$(gh run list --workflow live.yml --limit 10 --json databaseId,status --jq "[.[]|select(.status!=\"completed\" and .databaseId!=$GITHUB_RUN_ID)][0].databaseId // empty" || true); fi

@@ -30,16 +30,33 @@ def test_weeks_for_league_tab():
     shutil.rmtree(d)
 
 def test_record():
-    import record as R, datetime as dt, glob
-    d = tempfile.mkdtemp(); T = lambda s: dt.datetime.fromisoformat(s+"+00:00"); ev = [dict(id="1",away_team="A",home_team="B",commence_time="2027-09-12T17:00:00Z",live=False,junk=1,bookmakers=[dict(key="kalshi",markets=[dict(key="player_anytime_td",outcomes=[dict(name="Yes",description="X",price_decimal=2.,book_version="z",decided="won")])])])]
-    os.environ.pop("RECORD_DIR", None); assert R.keep("/odds?x", ev, T("2027-09-12T15:00")) is None      # off unless asked for
+    import record as R, datetime as dt, lzma, glob
+    d = tempfile.mkdtemp(); T = lambda s: dt.datetime.fromisoformat(s+"+00:00"); ev = [dict(id="1",bookmakers=[dict(key="kalshi",anything="é")])]
+    os.environ.pop("RECORD_DIR", None); assert R.keep("/odds?x", ev) is None      # off unless asked for
     os.environ["RECORD_DIR"] = d
     try:
-        f = R.keep("/odds?markets=x", ev, T("2027-09-12T16:41")); g = json.load(gzip.open(f)); assert f.endswith("2027/2027-09-12/1641-odds.json.gz") and g["data"][0]["b"][0]["m"][0]["o"] == [dict(name="Yes",description="X",price_decimal=2.,decided="won")] and "junk" not in g["data"][0]
-        assert R.keep("/injuries", dict(players=[1]), T("2027-09-12T16:41")).endswith("1641-injuries.json.gz") and R.keep("/injuries/history", {}, T("2027-09-10T14:41")) is None and R.keep("/odds?m", ev, T("2027-09-10T15:41"))
-        assert R.keep("/odds?m&bookmakers=kalshi", dict(events=ev), T("2027-09-12T17:10")).endswith("1710-live.json.gz") and R.keep("/odds?m&bookmakers=kalshi", ev, T("2027-09-12T17:11")) is None and R.keep("/odds?x", 5, T("2027-09-12T16:41")) is None
-        assert R.keep("/odds?m", ev, T("2028-01-09T15:00")).startswith(d+"/2027/")           # January belongs to the season before
-    finally: os.environ.pop("RECORD_DIR"); shutil.rmtree(d)
+        f = R.keep("/odds?markets=x", ev, T("2027-09-08T14:41:05")); assert f.endswith("2027/2027-09-08/144105-odds.json.xz") and json.load(lzma.open(f)) == dict(at="2027-09-08T14:41:05+00:00", data=ev)      # whole, at any hour
+        assert R.keep("/injuries/history", {}, T("2027-09-10T14:41:00")).endswith("144100-injuries-history.json.xz")
+        R.LIVE = True; q = lambda n, t, p: dict(key="player_receptions",description=n,last_update=t,outcomes=[dict(name="Over",point=3.5,price=p,last_seen_at=t)]); g = lambda *b: dict(events=[dict(id="1",home_team="H",bookmakers=[dict(key=k,markets=m) for k, m in b])])
+        A = [g(("dk",[q("X","t1",-110),q("X","t1",150)]),("kalshi",[q("Y","t1",120)])), g(("dk",[q("X","t2",-110),q("X","t2",160)]),("kalshi",[q("Y","t2",120)])), g(("dk",[q("X","t3",-110)]),("fd",[q("Z","t3",100)]))]      # a price moves; a book goes, another comes
+        L = [R.keep("/odds?m", a, T(f"2027-09-12T17:1{i}:09")) for i, a in enumerate(A)]; assert len(set(L)) == 1 and L[0].endswith("171009-live.jsonl") and len(list(R.replay(open(L[0])))) == 3
+        bare = lambda ev: [(b["key"], [R.still(m) for m in b["markets"]]) for e in ev for b in e["bookmakers"]]
+        for a, (at, r) in zip(A, R.replay(open(L[0]))): assert bare(a["events"]) == bare(r), at
+        assert len(open(L[0]).read().split("\n")[1]) < len(open(L[0]).read().split("\n")[0])/2 and R.keep("/odds?m&bookmakers=kalshi", A[0], T("2027-09-12T17:14:09")).endswith("171409-live-kalshi.jsonl"); R.LIVE = False
+        assert R.keep("/odds?x", {1}) is None and R.keep("/odds?m", ev, T("2028-01-09T15:00:00")).startswith(d+"/2027/")           # January belongs to the season before
+    finally: R.LIVE = False; os.environ.pop("RECORD_DIR"); shutil.rmtree(d); [os.remove(x) for x in glob.glob(d+".*.last")]
+
+def test_live_asks_for_every_book():
+    import live as V, propline as P
+    old = P.fetch, V.record.LIVE; asked = []; ev = [dict(id="1",bookmakers=[dict(key="dk"),dict(key="kalshi")])]
+    def fetch(k, log, books=None):
+        asked.append(books)
+        if books is None and bad: raise TimeoutError
+        return ev
+    try:
+        P.fetch = fetch; bad = False; assert V.ask("k", {}) == [dict(id="1",bookmakers=[dict(key="kalshi")])] and asked == [None]
+        bad = True; assert V.ask("k", {}) == ev and asked == [None, None, "kalshi"]
+    finally: P.fetch, V.record.LIVE = old
 
 def test_views_never_go_stale():
     import export, views, pandas as pd
