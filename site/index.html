@@ -141,7 +141,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <dt>Top</dt><dd>When you compare players, the chance that each one outscores all the others shown. <a href="#method/player">More</a></dd>
 <dt>Projected stats</dt><dd>The average and median of each stat across his simulated games. Tap one to see every price behind it. <a href="#method/player">More</a></dd>
 <dt>Line, Bid / ask, Chance</dt><dd>The market’s prices for each line, and the chance the forecast gives it. <a href="#method/odds">More</a></dd>
-<dt>Live forecast, At kickoff, Now</dt><dd>During his game: what current prices say his full-game total will be, beside the forecast from before kickoff. <a href="#method/live">More</a></dd></dl>
+<dt>Live forecast, At kickoff, Now</dt><dd>During his game: where he’s expected to finish, from his score, the time left and current prices, beside the forecast from before kickoff. <a href="#method/live">More</a></dd></dl>
 <h3>Matchup</h3><dl>
 <dt>Win probability</dt><dd>The share of 10,000 simulated weeks in which your lineup outscores your opponent’s. <a href="#method/lineup">More</a></dd>
 <dt>Best lineup, Current lineup</dt><dd>The lineup with the highest win probability, and the one you have set now. <a href="#method/lineup">More</a></dd>
@@ -313,7 +313,7 @@ nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(
 <h3>The clock</h3><p>His points so far, plus his pre-game forecast shrunk to the time left. With half the game to go, he’s expected to add half of his average. What’s still uncertain shrinks more slowly, with the square root of the time left, so half the time leaves about 71% of the spread. The app counts 3.15 hours from the scheduled kickoff as a full game.</p>
 <h3>The market</h3><p>Kalshi keeps trading full-game totals during play, and PropLine passes its prices on within about half a minute. They already reflect the score, his stats and any injury. They’re turned into a curve much like before a game, but read more directly, because late in a game the answer is nearly known. Of the lines nobody bids on, only the lowest is kept. Those count as often as such lines have really hit: about 0.1% when the ask is a penny.</p>
 <h3>The mix</h3><div class="fx">live weight = 25% + 60% × share of the game left</div>
-<p>So the market counts for 85% at kickoff and 25% at the end, when the score itself says almost everything. The Matchup tab uses this mix. A player’s own page shows the market’s curve alone, with its chance for each line below it.</p>
+<p>So the market counts for 85% at kickoff and 25% at the end, when the score itself says almost everything. The Matchup tab and the curve on a player’s own page both use this mix. He can’t finish below the points he already has, less one in case of a fumble or a stat correction. That matters most right after a big play, when the lines can trail the score by a few minutes.</p><p>The chances beside each live line on his page come from the lines alone. If the app doesn’t know his score, as when you haven’t imported a league, his curve does too.</p>
 <p class="tst"><b>Tested.</b> On ten Week 16 games, this cut the error by 13% compared with the clock alone. Its 80% ranges held the final score 89% of the time, against 55% for the clock.</p>
 <p>Rankings and the Accuracy tab always use the pre-game forecast.</p>
 </section>
