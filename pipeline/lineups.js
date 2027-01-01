@@ -1,6 +1,7 @@
 /* What following the app is worth in wins, against the lineups managers really started. Reads what crawl.py collected and writes totals only. The same test as the app runs on the selected league
    (rivals in app.js): same roster, the league's own scoring and spots, against what the opponent really scored. The app only knows what was known at each kickoff, so it can hold a spot for
-   someone who is scratched too late to replace, as managers do. Some managers also left in someone they could have replaced, or an empty spot. The app can't do that, so the published test leaves those weeks out (forgot). Kickers and defenses are forecast under each league's own rules (kdst.js).
+   someone who is scratched too late to replace, as managers do. Some managers also left in someone they could have replaced, or an empty spot. The app can't do that, so the published test counts only the weeks when every spot was filled by someone who played. A looser version also counts
+   the weeks when a starter was scratched with nobody left to replace him (forgot); it is printed for comparison, and not published because it favors the app. Kickers and defenses are forecast under each league's own rules (kdst.js).
    Playoff games count when they are for the title. Consolation games don't: many of those teams have stopped setting lineups, and in some leagues the loser is the one who moves on.
    node pipeline/lineups.js crawl.jsonl.gz [site/data/lineups.json] */
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), E = require('../site/engine.js'), [, , IN, OUT] = process.argv, SITE = path.join(__dirname, '../site/');
@@ -58,11 +59,11 @@ function sums(R) {
 async function main() {
   const R = []; let l = 0; const hind = L => L.map(r => ({ ...r, a: r.ah, pa: r.pah })); for await (const line of require('readline').createInterface({ input: fs.createReadStream(IN).pipe(zlib.createGunzip()), crlfDelay: Infinity })) { if (!line) continue; // a league with its earlier seasons on each line; only this season has forecasts
     JSON.parse(line).filter(Y => Y.season === WEEKS.season).forEach(Y => { const o = odd(Y); Y.ok = !o.length; Y.tags = ['every league', o.length ? 'unusual' : 'ordinary', ...o, ...(o.length ? [] : ['ordinary, ' + (Y.slots.includes('SUPER_FLEX') || Y.slots.filter(x => x === 'QB').length > 1 ? 'superflex' : 'one quarterback'), 'ordinary, ' + { 0: 'standard', .5: 'half PPR', 1: 'full PPR' }[Y.scoring.rec || 0], 'ordinary, ' + Y.kind])]; run(Y, l, R); }); l++; }
-  const show = (g, L) => { const z = sums(L), f = sums(L.filter(r => !r.fg)); console.log([g, z.leagues, z.n, JSON.stringify(z.wins), z.p, JSON.stringify(z.pts), 'nobody forgotten:', f.n, JSON.stringify(f.wins), f.p, JSON.stringify(f.pts)].join(' | ')); };
+  const show = (g, L) => { const z = sums(L), f = sums(L.filter(r => r.full)); console.log([g, z.leagues, z.n, JSON.stringify(z.wins), z.p, JSON.stringify(z.pts), 'everyone played:', f.n, JSON.stringify(f.wins), f.p, JSON.stringify(f.pts)].join(' | ')); };
   console.log('leagues, team weeks, wins [range], p, points a week [range]'); for (const g of new Set(R.flatMap(r => r.g))) show(g, R.filter(r => r.g.includes(g)));
   const now = R.filter(r => r.ok); if (OLD) for (const [t, k] of [['every week', () => 1], ['everyone played', r => r.full], ['nobody forgotten', r => !r.fg]]) { const L = now.filter(k); show('ordinary, ' + t + ', known at the time', L); show('ordinary, ' + t + ', hindsight', hind(L)); }
-  const slim = L => Object.fromEntries(Object.entries(sums(L)).filter(([k]) => k !== 'short')); show('ordinary, regular season', now.filter(r => !r.cup)); show('ordinary, title games', now.filter(r => r.cup)); console.log('spots left empty per lineup', sums(now).short);
-  const out = { crawl: { now: { ...slim(now), full: slim(now.filter(r => !r.fg)) } } }; console.log(JSON.stringify(out)); if (OUT) fs.writeFileSync(OUT, JSON.stringify(out));
+  show('ordinary, nobody forgotten', now.filter(r => !r.fg)); const slim = L => Object.fromEntries(Object.entries(sums(L)).filter(([k]) => k !== 'short')); show('ordinary, regular season', now.filter(r => !r.cup)); show('ordinary, title games', now.filter(r => r.cup)); console.log('spots left empty per lineup', sums(now).short);
+  const out = { crawl: { now: { ...slim(now), full: slim(now.filter(r => r.full)) } } }; console.log(JSON.stringify(out)); if (OUT) fs.writeFileSync(OUT, JSON.stringify(out));
 }
 if (require.main === module) main();
 module.exports = { odd, run, forgot, sums, players, rules };

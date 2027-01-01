@@ -23,8 +23,7 @@ jobs:
       - if: steps.raw.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with: { path: raw, key: "crawl-${{ inputs.leagues }}-5" }
-      - env: { HINDSIGHT: "1" }
-        run: node --max-old-space-size=6000 pipeline/lineups.js raw/crawl.jsonl.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
+      - run: node --max-old-space-size=6000 pipeline/lineups.js raw/crawl.jsonl.gz ${{ inputs.save && 'site/data/lineups.json' || '' }}
       - if: inputs.save
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
