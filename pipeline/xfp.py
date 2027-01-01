@@ -48,7 +48,7 @@ def score(p, pos, m):
     rp = R.rusher_player_id.map(pos).fillna("RB").to_numpy(str); kn = (R.qb_kneel.fillna(0) == 1).to_numpy(); R["xyds"] = np.where(kn, -1., np.clip(f("ryd", rush_x(R, rp)), -1, R.yardline_100)); R["xtd"] = np.where(kn, 0, logit(f("rutd", rutd_x(R, rp))))
     return T, R
 
-VERSION = 4
+VERSION = 5
 BOX = dict(rec="receptions", ry="receiving_yards", rt="receiving_tds", uy="rushing_yards", ut="rushing_tds", cmp="completions", py="passing_yards", pt="passing_tds", int="passing_interceptions", fl="fumbles_lost_total", fa="fumbles_total", fp="passing_first_downs", fu="rushing_first_downs", fr="receiving_first_downs", st="special_teams_tds")
 BIG = dict(c100=("receiving_yards",100,200), c200=("receiving_yards",200,1e9), r100=("rushing_yards",100,200), r200=("rushing_yards",200,1e9), p300=("passing_yards",300,400), p400=("passing_yards",400,1e9))
 

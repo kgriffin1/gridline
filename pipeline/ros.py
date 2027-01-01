@@ -38,7 +38,7 @@ def features(D, w, prev, everyone=False):
     F = g[col].mean().join(L.groupby("player_id")[["fp","xfp","tgt","car","att","ts","cs","snap"]].mean().add_prefix("L_")).join(g.agg(g=("week","size"), last=("week","max"), pos=("pos","last"), age=("age","last"), exp=("exp","last"), dr=("dr","last"))).join(prev)
     F["hasP"] = (F.Pg.fillna(0) >= 4)*1.; P = [c for c in F if c[0] == "P" and c != "Pg"]; F[P] = F[P].where(F.hasP == 1, 0.); med = F.snap.median(); F["snap"] = F.snap.fillna(med if pd.notna(med) else .5); F["L_snap"] = F.L_snap.fillna(F.snap)
     F["imp"] = F.imp.fillna(22); F["age"] = F.age.fillna(26); F["age2"] = F.age**2/30; F["dr"] = np.log(F.dr.fillna(260).clip(1, 260)); F["exp"] = F.exp.fillna(0); F["rook"] = (F.exp == 0)*1.; F["wk"] = w; tm = A.groupby("player_id").team.last(); on = {t: np.array(sorted(set(v))) for t, v in A.groupby("team").week}
-    F["gone"] = [int((on[tm[i]] > l).sum()) for i, l in zip(F.index, F["last"])]; F["miss"] = F.gone.clip(upper=3)      # games his team has played without him; byes and weeks in progress don't count
+    F["gone"] = [int((on[tm[i]] > l).sum()) for i, l in zip(F.index, F["last"])]; F["tw"] = [len(on[tm[i]]) for i in F.index]; F["miss"] = F.gone.clip(upper=3)      # games his team has played without him; byes and weeks in progress don't count
     h = 1/np.sqrt(F.g); F["few"] = h                      # early in a season, his pace says less and last season says more
     for k in ("fp","xfp","Pfp","hasP"): F[k+"_few"] = F[k]*h
     F["role"] = (F.g >= 2)&(F.xfp >= F.pos.map(LEAST)); return F if everyone else F[F.role&(F.gone <= 3)]
@@ -46,12 +46,19 @@ def features(D, w, prev, everyone=False):
 COMMON = ["fp","xfp","L_fp","L_xfp","snap","L_snap","imp","age","age2","exp","dr","rook","miss","wk","hasP","Pfp","few","fp_few","xfp_few","Pfp_few","hasP_few","car","L_car","Pcar"]
 def names(pos): return COMMON+OF[pos]+["x"+k for k in OF[pos]]+["P"+k for k in OF[pos]]+(["att","L_att"] if pos == "QB" else ["tgt","L_tgt","Ptgt","ts","L_ts","ay","cs","L_cs"])
 
-FRINGE = (.85, 1.3)                                       # players without a real role: this share of their real and expected average, plus about this many points
+PROVEN = dict(QB=14, RB=10, WR=10, TE=8); FRINGE = (.85, 1.3)      # players without a real role who were good last season, usually hurt early: this share of their real and expected average this season, plus about this many points
+
+def fringe(F):
+    """The extra inputs of the model for players without a real role. B_: a stat's average pulled toward zero by how few games it rests on, so one big game isn't taken for a habit."""
+    F = F.copy(); F["away"] = (F.tw-F.g).clip(0, 8)
+    for k in STATS: F["B_"+k] = (F[k]+F["x"+k])/2*F.g/(F.g+2)
+    return F
 
 def predict_all(F, model):
-    """Everyone, for trades: the lassos where they apply, and a shrunken average for players with little to go on."""
-    P = predict(F[F.role], model)
-    for i, d in F[~F.role].iterrows(): f = FRINGE[0]+FRINGE[1]/max((d.fp+d.xfp)/2, 1); P[i] = {k: round(f*(d[k]+d["x"+k])/2, 3) for k in OF[d.pos]}
+    """Everyone, for trades: the lassos where they apply. Players without a real role have lassos of their own (model["f"]), unless they were good last season: research/fringe.py. Theirs counts the games such a
+    player sits out, since trade.js has him in the lineup pool nearly every week."""
+    P = predict(F[F.role], model); R = F[~F.role]; ok = R.Pfp >= R.pos.map(PROVEN); P.update(predict(fringe(R[~ok]), dict(w=model["f"])))
+    for i, d in R[ok].iterrows(): f = FRINGE[0]+FRINGE[1]/max((d.fp+d.xfp)/2, 1); P[i] = {k: round(f*(d[k]+d["x"+k])/2, 3) for k in OF[d.pos]}
     return P
 
 def predict(F, model):

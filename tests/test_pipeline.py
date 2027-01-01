@@ -145,6 +145,10 @@ def test_rest_of_season_sees_no_future():
     pd.testing.assert_frame_equal(a, ros.features(E, 6, prev)); p = ros.predict(a, m); assert set(p) == set(a.index) and all(set(v) == set(ros.OF[a.pos[i]]) and min(v.values()) >= 0 for i, v in p.items())
     pts = {i: sum(v[k]*ros.PPR[k] for k in v) for i, v in p.items()}; assert all(4 < x < 30 for x in pts.values())
     A = ros.features(D, 6, prev, everyone=True); q = ros.predict_all(A, m); assert set(a.index) <= set(q) and set(m["z"]) == {"QB","RB","WR","TE"} and all(min(v.values()) >= 0 for v in q.values())
+    # one big debut isn't a habit, and a player who was good last season keeps the old rule
+    d = A[(A.pos == "WR")].iloc[:1].copy(); d[[c for c in d if c[0] == "P" or c in ("hasP","Pfp_few","hasP_few")]] = 0.; box = dict(rec=6,ry=61,rt=1,uy=0,ut=0,py=0,pt=0,int=0,fl=0,xrec=4.5,xry=55,xrt=.4,xuy=0,xut=0,xfl=0,fp=18.1,xfp=12.4,tgt=7,car=0,g=1,tw=10,gone=0,miss=0,few=1,fp_few=18.1,xfp_few=12.4,snap=.31,L_snap=.31,ts=.2,cs=0,role=False)
+    for k, v in box.items(): d[k] = v
+    pts = lambda x: sum(ros.PPR[k]*v for k, v in next(iter(ros.predict_all(x, m).values())).items()); one = pts(d); assert 1 < one < 9 and pts(d.assign(Pfp=14.)) > 13
     assert all(set(w) <= set(ros.names(pos)) for pos, M in m["w"].items() for _, w in M.values())
 
 def test_exchange_through_propline():
