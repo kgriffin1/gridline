@@ -29,6 +29,12 @@ def test_weeks_for_league_tab():
     G.loc[1,"home_score"] = None; assert list(export.weeks(fs, A, sn, G, d+"/o.json"))==[1]      # an unfinished week waits
     shutil.rmtree(d)
 
+def test_games_ahead():
+    import xfp, pandas as pd
+    d = tempfile.mkdtemp(); [json.dump(dict(mx={"AA":v}), open(f"{d}/2026-{w}.json","w")) for w, v in ((10, {"11":[90,91,92,93],"12":[80,80,80,80]}), (11, {"12":[105,106,107,108]}))]
+    g = pd.DataFrame([dict(season=2026,game_type="REG",week=w,home_team=h,away_team=a,home_score=s) for w, h, a, s in ((10,"AA","BB",20), (11,"AA","CC",None), (11,"BB","DD",7), (12,"CC","AA",None), (13,"BB","CC",None), (18,"AA","BB",None))])
+    o = xfp.ahead(2026, 11, g, d); shutil.rmtree(d); assert o["AA"] == {11:["CC",1,90,91,92,93], 12:["CC",0,105,106,107,108]} and list(o["BB"]) == [13] and o["CC"][11][1:] == [0,100,100,100,100] and "DD" not in o      # week 13 is AA's bye; played games and Week 18 are left out
+
 def test_record():
     import record as R, datetime as dt, lzma, glob
     d = tempfile.mkdtemp(); T = lambda s: dt.datetime.fromisoformat(s+"+00:00"); ev = [dict(id="1",bookmakers=[dict(key="kalshi",anything="é")])]

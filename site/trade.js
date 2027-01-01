@@ -18,6 +18,7 @@
     const q = p - .5, r = q * q; return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
   };
   /* job: { weeks: [..], slots, players: [{ pos, team, m, gone, out, now }], teams: [[player index..]..], opp: [week][team] -> team or -1, plays: team -> week -> true, rep: { QB: .. } }
+     repw: the free agent who fills an empty spot, week by week ([{ QB: .. }, ..]), since byes and matchups change who that is. rep is the average, and is used alone when repw is missing
      mx: team -> week -> [QB, RB, WR, TE], how that week's opponent changes a forecast, in percent (100 = no change). lg: standings and playoff rules, for season()
      m: forecast points per game; gone: team games missed in a row; out: ruled out for the first week; now: this week's own forecast { m, v } */
   function world(job, S, seed = 11) {
@@ -33,8 +34,8 @@
   /* Average and variance of a roster's best lineup in every week of every future. Free agents at replacement level fill any hole. */
   function lineup(w_, roster, used = null) {
     const { S, W, sh, act, mu, bel, job } = w_, n = W * S, M = new Float32Array(n), V = new Float32Array(n), R = [[], [], [], []], P = job.players; for (const i of roster) if (P[i].pos in PI) R[PI[P[i].pos]].push(i);
-    const L = R.map(x => new Int32Array(x.length + 1)), len = [0, 0, 0, 0], at = [0, 0, 0, 0], rep = POS.map(p => job.rep[p]), rv = POS.map((p, k) => spread(p, rep[k])), qs = new Int32Array(4), cs = new Int32Array(16);
-    for (let j = 0; j < n; j++) { let m = sh.kd * 8, v = sh.kd * KDV, nq = 0, nc = 0;
+    const L = R.map(x => new Int32Array(x.length + 1)), len = [0, 0, 0, 0], at = [0, 0, 0, 0], RW = job.weeks.map((_, w) => POS.map(p => job.repw?.[w]?.[p] ?? job.rep[p])), VW = RW.map(r => r.map((x, k) => spread(POS[k], x))), qs = new Int32Array(4), cs = new Int32Array(16);
+    for (let j = 0; j < n; j++) { let m = sh.kd * 8, v = sh.kd * KDV, nq = 0, nc = 0; const rep = RW[(j / S) | 0], rv = VW[(j / S) | 0];
       for (let k = 0; k < 4; k++) { let c = 0; const l = L[k], x = R[k]; for (let a = 0; a < x.length; a++) { const i = x[a]; if (!act[i][j]) continue; const b = bel[i][j]; if (b <= rep[k]) continue; let e = c++; while (e > 0 && bel[l[e - 1]][j] < b) { l[e] = l[e - 1]; e--; } l[e] = i; } len[k] = c; at[k] = 0; }
       const put = k => { if (at[k] < len[k]) { const i = L[k][at[k]++], x = mu[i][j]; m += x; v += spread(POS[k], x); if (k === 0) qs[nq++] = i; else cs[nc++] = i; if (used) used[i][j] = 1; } else { m += rep[k]; v += rv[k]; } };
       for (let k = 0; k < 4; k++) for (let a = 0; a < sh.base[k]; a++) put(k);
@@ -92,7 +93,7 @@
   }
   /* Every 1-for-1, 2-for-1, 1-for-2 and 2-for-2 deal with every team. A rough pass on a few futures throws out most of them; the rest are valued again on many. Kept only when both sides gain. */
   function find(job, a, say = () => { }, opt = {}) {
-    const keep = opt.keep ?? .02, W0 = job.weeks.length, few = W0 > 5 ? [0, 1, 2, 3, 4].map(k => Math.round(k * (W0 - 1) / 4)) : null, jr = few ? { ...job, weeks: few.map(k => job.weeks[k]), opp: few.map(k => job.opp[k]) } : job, up = few ? W0 / 5 : 1, w1 = world(jr, opt.rough || 14, 5), out = [], use = t => job.teams[t].filter(i => job.players[i].pos in PI && job.players[i].m > job.rep[job.players[i].pos] * .8).sort((x, y) => vor(job, y) - vor(job, x)).slice(0, opt.deep || 11), mine = use(a), pairs = L => L.flatMap((x, i) => L.slice(i + 1).map(y => [x, y])), one = L => L.map(x => [x]);
+    const keep = opt.keep ?? .02, W0 = job.weeks.length, few = W0 > 5 ? [0, 1, 2, 3, 4].map(k => Math.round(k * (W0 - 1) / 4)) : null, jr = few ? { ...job, weeks: few.map(k => job.weeks[k]), opp: few.map(k => job.opp[k]), repw: job.repw && few.map(k => job.repw[k]) } : job, up = few ? W0 / 5 : 1, w1 = world(jr, opt.rough || 14, 5), out = [], use = t => job.teams[t].filter(i => job.players[i].pos in PI && job.players[i].m > job.rep[job.players[i].pos] * .8).sort((x, y) => vor(job, y) - vor(job, x)).slice(0, opt.deep || 11), mine = use(a), pairs = L => L.flatMap((x, i) => L.slice(i + 1).map(y => [x, y])), one = L => L.map(x => [x]);
     const VO = new Map(), val = s => s.reduce((t, i) => { if (!VO.has(i)) VO.set(i, Math.max(vor(job, i), 0)); return t + VO.get(i); }, 0), sets = [...one(mine), ...pairs(mine)].map(s => [s, val(s)]), them = job.teams.map((_, t) => t).filter(t => t !== a && (opt.with == null || opt.with === t)); let done = 0, tried = 0; const rough = [];
     for (const b of them) { const th = use(b), S2 = [...one(th), ...pairs(th)].map(s => [s, val(s)]);
       for (const [g, vg] of sets) for (const [h, vh] of S2) { if (Math.abs(vg - vh) > Math.max(1.5, .25 * Math.max(vg, vh))) continue; if (g.length === h.length && g.map(i => job.players[i].pos).sort().join() === h.map(i => job.players[i].pos).sort().join() && g.length === 1) continue; tried++; const [x, y] = gains(w1, a, b, g, h, -.01); if (x > -.01 && y > -.01) rough.push([b, g, h, x * up, y * up]); }

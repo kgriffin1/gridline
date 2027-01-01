@@ -48,7 +48,7 @@ def score(p, pos, m):
     rp = R.rusher_player_id.map(pos).fillna("RB").to_numpy(str); kn = (R.qb_kneel.fillna(0) == 1).to_numpy(); R["xyds"] = np.where(kn, -1., np.clip(f("ryd", rush_x(R, rp)), -1, R.yardline_100)); R["xtd"] = np.where(kn, 0, logit(f("rutd", rutd_x(R, rp))))
     return T, R
 
-VERSION = 5
+VERSION = 6
 BOX = dict(rec="receptions", ry="receiving_yards", rt="receiving_tds", uy="rushing_yards", ut="rushing_tds", cmp="completions", py="passing_yards", pt="passing_tds", int="passing_interceptions", fl="fumbles_lost_total", fa="fumbles_total", fp="passing_first_downs", fu="rushing_first_downs", fr="receiving_first_downs", st="special_teams_tds")
 BIG = dict(c100=("receiving_yards",100,200), c200=("receiving_yards",200,1e9), r100=("rushing_yards",100,200), r200=("rushing_yards",200,1e9), p300=("passing_yards",300,400), p400=("passing_yards",400,1e9))
 
@@ -92,9 +92,21 @@ def forecast(p, box, roster, season, games, snaps, m, w):
         if "mx" not in o:                                  # how each opponent left on the schedule changes a forecast, from lines and results up to week k
             o["mx"] = ros.matchups(games, season, k, pd.DataFrame(past, columns=["week","opp","pos","m","y"])); json.dump(o, open(f, "w"), separators=(",",":"))
         past += [(k+1, sch.get(v[1], {}).get(k+1), v[0], float(np.dot(v[4][:len(PT)], PT)), got[i, k+1]) for i, v in o["players"].items() if (i, k+1) in got]
-    P = ros.predict(ros.features(D, w, prev), M) if w < ros.END and left else {}
+    P = ros.predict(ros.features(D, w, prev), M) if left else {}
     for d in P.values(): d["two"] = two(d)
     return P, left, M["z"]
+
+def ahead(season, w, games, folder=None):
+    """The games each team still has to play through the fantasy final, as of week w: {team: {week: [opponent, 1 at home, then how that opponent changes a QB's, RB's, WR's and TE's forecast, in percent]}}. No entry is a bye."""
+    M = {}
+    for k in (w-1, w):                                     # a week under way still has games to come; week w's own file starts at the next one
+        f = f"{folder or OUTLOOK}/{season}-{k:02d}.json"
+        if os.path.exists(f):
+            for t, x in json.load(open(f)).get("mx", {}).items(): M.setdefault(t, {}).update(x)
+    g = games[(games.season == season)&(games.game_type == "REG")&(games.week <= 17)&games.home_score.isna()]; out = {}
+    for h, a, k in zip(g.home_team, g.away_team, g.week):
+        for t, o, x in ((h, a, 1), (a, h, 0)): out.setdefault(t, {})[int(k)] = [o, x, *M.get(t, {}).get(str(int(k)), [100]*4)]
+    return out
 
 def update(season, box, roster, games, out="site/data/research.json"):
     """Rebuilds the table only when nflverse has posted new plays: the file is 17 MB and changes a few times a week."""
@@ -109,4 +121,4 @@ def update(season, box, roster, games, out="site/data/research.json"):
     P, left, z = forecast(p, box, roster, season, games, S.csv(sn), m, weeks[-1])
     for x in rows:
         if (d := P.get(x.pop("gid"))) and left.get(x["t"]): x["pr"] = d
-    json.dump(dict(tag=tag, left=left, z=z, season=season, weeks=weeks, at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), rows=rows), open(out, "w"), separators=(",",":")); return f"{len(rows)} players, {sum('pr' in x for x in rows)} forecasts, through week {weeks[-1]}"
+    json.dump(dict(tag=tag, left=left, ahead=ahead(season, weeks[-1], games), z=z, season=season, weeks=weeks, at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), rows=rows), open(out, "w"), separators=(",",":")); return f"{len(rows)} players, {sum('pr' in x for x in rows)} forecasts, through week {weeks[-1]}"
