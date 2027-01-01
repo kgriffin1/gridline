@@ -71,7 +71,7 @@
     return [...set.values()];
   }
   /* Exhaustive search over legal starter sets for the open slots. target[s] is the score to beat in simulation s. */
-  function search(D, N, players, cand, slots, start, target, must = -1, cap = 250000, few = Math.min(N, 1500)) {
+  function search(D, N, players, cand, slots, start, target, must = -1, cap = 250000, few = Math.min(N, 1500), wt = null) { // wt: how much each simulation counts (all the same if left out)
     const by = POS.map(p => cand.filter(i => players[i].pos === p).sort((a, b) => players[b].mean - players[a].mean));
     let use = slots.slice(), M = [];
     const fits = c => c.every((k, i) => k <= by[i].length) && (must < 0 || c[POS.indexOf(players[must].pos)] > 0);
@@ -81,7 +81,7 @@
     while (size() > cap) { let w = 0; by.forEach((b, i) => { if (b.length > by[w].length) w = i; }); const L = by[w]; const k = L.length - 1; L.splice(L[k] === must ? k - 1 : k, 1); }
     const n = use.length, buf = Array.from({ length: n + 1 }, () => new Float32Array(few)); buf[0].set(start.subarray(0, few));
     let best = { p: -1, ids: [] }, tried = 0; const pick = [];
-    const leafs = (A, d) => { let w = 0; for (let s = 0; s < few; s++) { const v = A[s] + d[s]; w += v > target[s] ? 2 : v === target[s] ? 1 : 0; } return w; };
+    const leafs = (A, d) => { let w = 0; if (wt) { for (let s = 0; s < few; s++) { const v = A[s] + d[s]; if (v > target[s]) w += wt[s]; } return w; } for (let s = 0; s < few; s++) { const v = A[s] + d[s]; w += v > target[s] ? 2 : v === target[s] ? 1 : 0; } return w; };
     const KEEP = 400; let top = [], floor = -1; // finalists: the best 400 on the first 1,500 simulations
     for (const c of M) {
       const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push([i, j]); });

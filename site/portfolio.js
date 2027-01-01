@@ -1,0 +1,53 @@
+/* Lineups for several leagues at once. Runs in the worker and in Node for the tests.
+   Every player gets one outcome per simulated week, and it counts in every league he's in, for me or against me, under each league's own rules. So leagues that lean on the same players win and lose together.
+   This week's result in each league is worth money (leagues[i].win and .lose, in dollars). With no care for risk, each league's lineup is the one that earns the most on average.
+   Otherwise a set of lineups is scored by its certainty equivalent, -S/g x ln(average of exp(-g x dollars / S)), where S is the SD of the dollars with the highest-average lineups and g is how much risk matters. More money is always better under this score, whatever g is. */
+(function (root) {
+  'use strict';
+  const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.Engine, LEVELS = [0, .5, 1, 1.5], TOL = .002, POOL = 160, UQ = Array.from({ length: 101 }, (_, i) => 10 * (i === 0 ? .001 : i === 100 ? .999 : i / 100));
+  const sum = (D, ids, N) => { const t = new Float32Array(N); for (const i of ids) { const d = D[i]; for (let s = 0; s < N; s++) t[s] += d[s]; } return t; }, same = (a, b) => a.length === b.length && a.every(i => b.includes(i)), avg = x => { let t = 0; for (let s = 0; s < x.length; s++) t += x[s]; return t / x.length; };
+  /* One draw per player and week, shared by every league: out[league][player][week] in that league's points. u: the draws themselves, by player key */
+  function draws(L, C, N, seed) {
+    const keys = new Map(), pl = []; for (const l of L) for (const p of l.players) if (p.fixed == null && !keys.has(p.key)) { keys.set(p.key, pl.length); pl.push({ pos: p.pos, team: p.team, opp: p.opp, slot: p.slot, q: UQ }); }
+    const U = E.simulate(pl, C, N, seed); return { U, keys, X: L.map(l => l.players.map(p => { const o = new Float32Array(N); if (p.fixed != null) return o.fill(p.fixed); const u = U[keys.get(p.key)]; for (let s = 0; s < N; s++) { const v = E.draw(p.q, u[s]); o[s] = p.live ? E.inGame(p.live, v, u[s]) : v; } return o; })) };
+  }
+  /* Dollars from one league in every week for a lineup's total. T: the opponent's. off: my lead from the first week of a two-week matchup. leg: the week after this one still counts, with a margin like this week's (mean, SD).
+     med: the score that beats the league's median, worth another win. need: the week totals that would take the most-points prize, sorted, one per simulated season */
+  function dollars(l, mine, c, N) {
+    const o = new Float32Array(N), d = l.win - l.lose, off = l.off || 0; for (let s = 0; s < N; s++) { const m = mine[s] - c.T[s] + off; let v = l.lose + d * (c.leg ? E.cdf((m + c.leg[0]) / c.leg[1]) : m > 0 ? 1 : m === 0 ? .5 : 0); if (c.med) v += (l.med || 0) * (mine[s] > c.med[s] ? 1 : 0); if (l.need && l.pts) { let a = 0, b = l.need.length; while (a < b) { const k = (a + b) >> 1; l.need[k] < mine[s] ? a = k + 1 : b = k; } v += l.pts * a / l.need.length; } o[s] = v; } return o;
+  }
+  const ce = (Z, a) => { if (!a) return avg(Z); let lo = Infinity; for (const z of Z) if (z < lo) lo = z; let t = 0; for (let s = 0; s < Z.length; s++) t += Math.exp(-a * (Z[s] - lo)); return lo - Math.log(t / Z.length) / a; };
+  const sd = Z => { const m = avg(Z); let t = 0; for (let s = 0; s < Z.length; s++) t += (Z[s] - m) ** 2; return Math.sqrt(t / Z.length); };
+  /* job: { C, N, seed, leagues: [{ players: [{ key, pos, team, opp, slot, q, mean, fixed, live }], slots (open), locked, cand, current, opp: [players], rest: [[players]..] for a median game, win, lose, med, off, leg, need, pts }] } */
+  function optimize(job, say = () => { }) {
+    const { C, N = 10000, seed = 11, leagues: L } = job; say('Simulating games'); const A = draws(L, C, N, seed), B = draws(L, C, N, seed + 1000), K = L.length;
+    const ctx = (W, i) => { const l = L[i], X = W.X[i], c = { T: sum(X, l.opp, N) }; if (l.leg) { const m = sum(X, [...l.locked, ...E.top(l.cand, l.slots, k => l.players[k].pos, k => l.players[k].mean)], N).map((x, s) => x - c.T[s]); c.leg = [avg(m), Math.max(sd(m), 1)]; }
+      if (l.rest) { const O = [l.opp, ...l.rest].map(t => sum(X, t, N)), k = Math.max(0, ((O.length + 1) >> 1) - 1), m = c.med = new Float32Array(N), y = Array(O.length); for (let s = 0; s < N; s++) { for (let j = 0; j < O.length; j++) y[j] = O[j][s]; y.sort((a, b) => b - a); m[s] = y[k]; } } return c; };
+    const cA = L.map((_, i) => ctx(A, i)), cB = L.map((_, i) => ctx(B, i)), pay = (W, c, i, ids) => dollars(L[i], sum(W.X[i], ids, N), c[i], N), full = (i, ids) => [...L[i].locked, ...ids];
+    // each league on its own first
+    const own = L.map((l, i) => { say('Searching lineups', i / K); const r = E.solve({ players: l.players, C, N, sims: [A.X[i], B.X[i]], slots: l.slots, locked: l.locked, cand: l.cand, current: l.current, opponents: [l.opp.length ? l.opp : []], fa: [] }); return full(i, r.best.ids); });
+    const live = L.map((l, i) => l.win !== l.lose || l.med || l.need && l.pts ? 1 : 0), off_ = L.map((l, i) => { const t = cA[i].T; return l.off ? t.map(x => x - l.off) : t; }), zA = own.map((ids, i) => pay(A, cA, i, ids)), tot = (P, skip = -1) => { const z = new Float64Array(N); P.forEach((p, i) => { if (i !== skip) for (let s = 0; s < N; s++) z[s] += p[s]; }); return z; };
+    const S = Math.max(sd(tot(zA)), 1e-6), pools = L.map(() => []);
+    for (let i = 0; i < K; i++) { // lineups worth considering: the best on their own, and the best when weeks that go badly elsewhere count for more
+      const l = L[i], add = ids => { if (!pools[i].some(x => same(x.ids, ids))) pools[i].push({ ids }); }; add(own[i]); if (l.current.length) add(l.current); if (!live[i] || !l.slots.length) continue; say('Weighing lineups against each other', i / K); const st = sum(A.X[i], l.locked, N), rest = tot(zA, i); let lo = Infinity; for (const z of rest) lo = Math.min(lo, z); const few = Math.min(N, 1000);
+      for (const g of [0, 1.5]) { const wt = g ? Float32Array.from(rest, z => Math.exp(-g * (z - lo) / S)) : null; E.search(A.X[i], N, l.players, l.cand, l.slots, st, off_[i], -1, 20000, few, wt).top.slice(0, POOL / 2).forEach(ids => add(full(i, ids))); }
+    }
+    const H = Math.min(N, 6000);                       // weeks used to choose between lineups; the choice is then checked on a fresh N
+    pools.forEach((P, i) => { let lo = Infinity, hi = -Infinity; P.forEach(x => { x.z = pay(A, cA, i, x.ids); for (let s = 0; s < N; s++) { const v = x.z[s]; if (v < lo) lo = v; if (v > hi) hi = v; } }); const st = (hi - lo) / 65535 || 1; P.lo = lo; P.st = st; P.forEach(x => { const q = new Uint16Array(N); for (let s = 0; s < N; s++) q[s] = Math.round((x.z[s] - lo) / st); x.q = q; x.z = null; }); });
+    const val = (P, x, s) => P.lo + P.st * x.q[s], score = (e, P, x, a) => { let t = 0; if (!a) { for (let s = 0; s < H; s++) t += x.q[s]; return t; } const u = P.u; for (let s = 0; s < H; s++) t -= e[s] * u[x.q[s]]; return t; };
+    const climb = (x0, a) => { const x = x0.slice(); pools.forEach(P => { P.u = new Float64Array(65536); for (let k = 0; k < 65536; k++) P.u[k] = Math.exp(-a * P.st * k); });
+      for (let pass = 0; pass < 8; pass++) { let moved = false; for (let i = 0; i < K; i++) { if (!live[i] || pools[i].length < 2) continue; const rest = new Float64Array(H); for (let j = 0; j < K; j++) if (j !== i) { const P = pools[j], c = P[x[j]]; for (let s = 0; s < H; s++) rest[s] += val(P, c, s); } let lo = Infinity; for (let s = 0; s < H; s++) if (rest[s] < lo) lo = rest[s]; const e = rest.map(z => Math.exp(-a * (z - lo)));
+          let b = x[i], bv = score(e, pools[i], pools[i][b], a); pools[i].forEach((c, k) => { const v = score(e, pools[i], c, a); if (v > bv + Math.abs(bv) * 1e-9) { b = k; bv = v; } }); if (b !== x[i]) { x[i] = b; moved = true; } } if (!moved) break; }
+      const z = new Float64Array(H); pools.forEach((P, i) => { for (let s = 0; s < H; s++) z[s] += val(P, P[x[i]], s); }); return { x, v: ce(z, a) }; };
+    const memo = new Map(), payB = (i, ids) => { const k = i + ':' + ids.slice().sort((a, b) => a - b); if (!memo.has(k)) memo.set(k, pay(B, cB, i, ids)); return memo.get(k); }, total = ids => tot(ids.map((x, i) => payB(i, x)));
+    /* On fresh draws, a change from the highest-average lineup has to be worth something, or it's undone */
+    const range = L.map(l => Math.abs(l.win - l.lose) + (l.med || 0) + (l.need ? l.pts || 0 : 0)), firm = (ids, ref, a) => { ids = ids.slice(); for (let k = 0; k < K; k++) { const v = ce(total(ids), a); let w = -1, wv = -Infinity; ids.forEach((x, i) => { if (same(x, ref[i])) return; const t = ids.slice(); t[i] = ref[i]; const g = ce(total(t), a) - v + TOL * range[i]; if (g > 0 && g > wv) { w = i; wv = g; } }); if (w < 0) break; ids[w] = ref[w]; } return ids; };
+    say('Comparing sets of lineups'); const x0 = L.map(() => 0), xc = L.map((l, i) => l.current.length ? Math.max(0, pools[i].findIndex(x => same(x.ids, l.current))) : 0), sets = [];
+    for (const g of LEVELS) { const a = g / S, c = [climb(x0, a), ...(g ? [climb(xc, a)] : [])].reduce((p, q) => q.v > p.v + 1e-9 ? q : p); sets.push(firm(c.x.map((k, i) => pools[i][k].ids), g ? sets[0] : own, a)); }
+    const probe = [...new Set(L.flatMap((l, i) => live[i] ? [...sets.flatMap(x => x[i]), ...l.current].filter(k => l.players[k].fixed == null).map(k => l.players[k].key) : []))], winB = (i, ids) => { const m = sum(B.X[i], ids, N), T = cB[i].T, f = L[i].off || 0; let w = 0; for (let s = 0; s < N; s++) { const d = m[s] - T[s] + f; w += c_(cB[i].leg, d); } return w / N; }, c_ = (leg, d) => leg ? E.cdf((d + leg[0]) / leg[1]) : d > 0 ? 1 : d === 0 ? .5 : 0;
+    const report = ids => { const Z = total(ids), y = Float64Array.from(Z).sort(), m = avg(Z), cut = Math.round(N / 10); return { ids: ids.map((x, i) => x.map(k => L[i].players[k].key)), mean: m, sd: sd(Z), low: avg(y.subarray(0, cut)), high: avg(y.subarray(N - cut)), ce: LEVELS.map(g => ce(Z, g / S)), win: ids.map((x, i) => winB(i, x)), each: ids.map((x, i) => avg(payB(i, x))), q: Array.from({ length: 41 }, (_, k) => y[Math.min(N - 1, Math.round(k / 40 * (N - 1)))]),
+      swing: Object.fromEntries(probe.map(key => { const u = B.U[B.keys.get(key)]; let t = 0, n = 0; for (let s = 0; s < N; s++) if (u[s] < .25) { t += Z[s]; n++; } return [key, t / n - m]; })) }; };
+    return { levels: LEVELS, scale: S, now: L.every((l, i) => l.current.length || !live[i]) ? report(L.map(l => l.current)) : null, sets: sets.map(report), live };
+  }
+  const api = { optimize, draws, dollars, ce, LEVELS }; if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Portfolio = api;
+})(typeof self !== 'undefined' ? self : this);
