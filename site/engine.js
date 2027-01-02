@@ -7,7 +7,6 @@
   function rng(a) { // mulberry32
     return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
-  function gauss(r) { let s = null; return () => { if (s !== null) { const v = s; s = null; return v; } const m = Math.sqrt(-2 * Math.log(1 - r())), t = 6.283185307179586 * r(); s = m * Math.sin(t); return m * Math.cos(t); }; }
   function cdf(x) { // Phi, error < 7.5e-8
     const k = 1 / (1 + .2316419 * Math.abs(x)), d = .3989422804014327 * Math.exp(-x * x / 2);
     const p = d * k * (.31938153 + k * (-.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))));
@@ -35,33 +34,34 @@
       if (ok) return L;
     }
   }
-  /* Players in the same NFL game are drawn one at a time in a random order. Each row of the Cholesky factor of the
-     re-ordered matrix is exactly the conditional normal given everyone already drawn. */
+  /* One set of simulated weeks for everyone. Each player has his own deck of N normal draws, evenly spaced and shuffled by his ID, so he has the same N weeks in every league, lineup and device.
+     Players in the same NFL game are linked in a fixed order: each row of the Cholesky factor is the conditional normal given everyone before him. The evenly spaced deck has no lucky or unlucky
+     average, which makes a win chance from 20,000 weeks about as good as one from 55,000 plain random ones (research/sims.js in the private repository). */
+  const DECK = {}, MEMO = new Map(), KEY = (a, b) => a < b ? a + '@' + b : b + '@' + a, GK = p => KEY(p.team, p.opp);
+  function inv(p) { // inverse of Phi (Acklam), error < 1.2e-9 of p
+    if (p > .5) return -inv(1 - p); if (p < .02425) { const q = Math.sqrt(-2 * Math.log(p)); return (((((-.007784894002430293 * q - .3223964580411365) * q - 2.400758277161838) * q - 2.549732539343734) * q + 4.374664141464968) * q + 2.938163982698783) / ((((.007784695709041462 * q + .3224671290700398) * q + 2.445134137142996) * q + 3.754408661907416) * q + 1); }
+    const q = p - .5, r = q * q; return (((((-39.69683028665376 * r + 220.9460984245205) * r - 275.9285104469687) * r + 138.357751867269) * r - 30.66479806614716) * r + 2.506628277459239) * q / (((((-54.47609879822406 * r + 161.5858368580409) * r - 155.6989798598866) * r + 66.80131188771972) * r - 13.28068155288572) * r + 1);
+  }
+  const hash = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+  function deck(name, N, seed) { const T = DECK[N] ||= Float32Array.from({ length: N }, (_, i) => inv((i + .5) / N)), d = T.slice(), r = rng(hash(name + '/' + seed)); for (let i = N - 1; i > 0; i--) { const j = r() * (i + 1) | 0, t = d[i]; d[i] = d[j]; d[j] = t; } return d; }
+  const nameOf = (p, i) => p.key ?? p.id ?? p.team + p.pos + p.slot + '#' + i, rankOf = p => (p.slot || 3) * 10 + POS.indexOf(p.pos);
+  /* Percentile of each player's week, 0 to 1: out[player][week]. field: {game: every player in it}, so that his weeks don't depend on who else was asked about */
+  function weeks(players, C, N, seed, field) {
+    const out = players.map(() => null), games = {}; if (MEMO.size > 400) MEMO.clear(); players.forEach((p, i) => { if (p.fixed == null) (games[GK(p)] ||= []).push(i); });
+    for (const k in games) {
+      const names = new Map(); for (const i of games[k]) { const id = nameOf(players[i], i); names.has(id) ? names.get(id).push(i) : names.set(id, [i]); } const all = new Map(((field || {})[k] || []).map(p => [nameOf(p, 0), p])); for (const [id, [i]] of names) all.set(id, players[i]); // the player as asked about wins over the list's copy
+      const L_ = [...all].sort((a, b) => rankOf(a[1]) - rankOf(b[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)), sig = seed + '/' + N + '/' + C[0].join() + L_.map(([id, p]) => id + p.pos + p.slot + p.team).join(), kept = id => field && MEMO.get(id + '/' + sig), last = Math.max(...L_.map(([id], i) => names.has(id) && !kept(id) ? i : -1)), G = L_.slice(0, last + 1), n = G.length; for (const [id, I] of names) { const u = kept(id); if (u) for (const i of I) out[i] = u; } if (!n) continue; const R = new Float64Array(n * n);
+      for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) R[i * n + j] = rho(G[i][1], G[j][1], C); const L = chol(R, n), e = [], z = new Float32Array(N);
+      G.forEach(([id], i) => { e.push(deck(id, N, seed)); if (!names.has(id) || kept(id)) return; z.fill(0); for (let j = 0; j <= i; j++) { const l = L[i * n + j], x = e[j]; if (l) for (let s = 0; s < N; s++) z[s] += l * x[s]; } const u = new Float32Array(N); for (let s = 0; s < N; s++) u[s] = cdf(z[s]); for (const i_ of names.get(id)) out[i_] = u; if (field) MEMO.set(id + '/' + sig, u); });
+    }
+    return out;
+  }
   /* A player whose game is on. Clock part: points so far, plus the share of his pre-game forecast that is left; what can still go either way shrinks with the
      square root of the time left. With live odds, q is his full-game total from current prices, trusted more the earlier it is. Weights tested on ten games, week 16 of 2026.
      low: a different floor, for defenses. s0: points a defense is given at kickoff and loses as the other team scores. */
   function inGame(L, v, u) { const c = Math.max(L.pts + L.left * (L.m0 - (L.s0 || 0)) + Math.sqrt(L.left) * (v - L.m0), L.low ?? L.pts - .5); if (!L.q) return c; const w = .25 + .6 * L.left; return w * Math.max(draw(L.q, u) + (L.d || 0), L.low ?? L.pts - 1) + (1 - w) * c; }
-  function simulate(players, C, N, seed, orders = 40) {
-    const r = rng(seed), g = gauss(r), out = players.map(() => new Float32Array(N)), games = {};
-    players.forEach((p, i) => { if (p.fixed != null) out[i].fill(p.fixed); else (games[[p.team, p.opp].sort().join('@')] ||= []).push(i); });
-    for (const ids of Object.values(games)) {
-      const n = ids.length, sets = [];
-      for (let o = 0; o < (n < 3 ? 2 : orders); o++) {
-        const ord = ids.slice(); for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ord[i], ord[j]] = [ord[j], ord[i]]; }
-        const R = new Float64Array(n * n); for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) R[i * n + j] = rho(players[ord[i]], players[ord[j]], C);
-        sets.push([ord, chol(R, n)]);
-      }
-      const e = new Float64Array(n);
-      for (let s = 0; s < N; s++) {
-        const [ord, L] = sets[Math.floor(r() * sets.length)];
-        for (let i = 0; i < n; i++) {
-          let z = L[i * n + i] * (e[i] = g()); for (let k = 0; k < i; k++) z += L[i * n + k] * e[k];
-          const p = players[ord[i]], v = draw(p.q, cdf(z)); out[ord[i]][s] = p.live ? inGame(p.live, v, cdf(z)) : v;
-        }
-      }
-    }
-    return out;
-  }
+  const play = (p, u, N) => { const o = new Float32Array(N); if (p.fixed != null) return o.fill(p.fixed); for (let s = 0; s < N; s++) { const v = draw(p.q, u[s]); o[s] = p.live ? inGame(p.live, v, u[s]) : v; } return o; };
+  const simulate = (players, C, N, seed, field) => { const U = weeks(players, C, N, seed, field); return players.map((p, i) => play(p, U[i], N)); };
   const sum = (D, ids, N) => { const t = new Float32Array(N); for (const i of ids) { const d = D[i]; for (let s = 0; s < N; s++) t[s] += d[s]; } return t; };
   const winp = (a, b) => { let w = 0; for (let s = 0; s < a.length; s++) w += a[s] > b[s] ? 1 : a[s] === b[s] ? .5 : 0; return w / a.length; };
 
@@ -70,8 +70,21 @@
     for (const s of slots) { const nx = new Map(); for (const c of set.values()) for (const p of FLEX[s] || []) { const d = c.slice(); d[POS.indexOf(p)]++; nx.set(d.join(), d); } set = nx; }
     return [...set.values()];
   }
-  /* Exhaustive search over legal starter sets for the open slots. target[s] is the score to beat in simulation s. */
-  function search(D, N, players, cand, slots, start, target, must = -1, cap = 250000, few = Math.min(N, 1500), wt = null) { // wt: how much each simulation counts (all the same if left out)
+  /* Averages and covariances of players' simulated scores, and of each with G, the score the rest of the matchup leaves them to beat. Players in different games are independent, so those pairs are left at zero
+     unless some weeks count more than others (wt). */
+  function moments(D, ids, players, G, N, wt) {
+    const av = wt ? x => { let t = 0; for (let s = 0; s < N; s++) t += wt[s] * x[s]; return t; } : x => { let t = 0; for (let s = 0; s < N; s++) t += x[s]; return t / N; }; if (wt) { let t = 0; for (let s = 0; s < N; s++) t += wt[s]; wt = Float64Array.from(wt.subarray(0, N), v => v / t); }
+    const co = (x, a, y, b) => { let t = 0; if (wt) for (let s = 0; s < N; s++) t += wt[s] * (x[s] - a) * (y[s] - b); else { for (let s = 0; s < N; s++) t += (x[s] - a) * (y[s] - b); t /= N; } return t; };
+    const g = av(G), m = {}, V = {}, c = {}, L = [...new Set(ids)]; for (const i of L) { m[i] = av(D[i]); V[i] = {}; } for (const i of L) { c[i] = co(D[i], m[i], G, g); for (const j of L) if (V[i][j] === undefined) V[i][j] = V[j][i] = i === j || wt || players[i].fixed == null && players[j].fixed == null && GK(players[i]) === GK(players[j]) ? co(D[i], m[i], D[j], m[j]) : 0; }
+    return { g, v: co(G, g, G, g), m, V, c };
+  }
+  /* Exhaustive search over legal starter sets for the open slots. target[s] is the score to beat in simulation s. Lineup totals are close to bell-shaped, so every lineup is first put in order by average margin / SD,
+     and the top TOP of them are then scored on all N simulations. In tests the best lineup was never further down (research/finalists.js). */
+  /* The same weeks choose the lineup and grade it. That would flatter a winner picked by counting wins, but lineups are picked by averages and covariances: over 100 matchups the chance shown leaned 0.03 points or less either way. */
+  const held = (job, f) => { if (!job.sims) Object.defineProperty(job, 'sims', { value: f(), configurable: true }); return job.sims; }; // kept with the job for the next question about it, but never saved or sent along
+  const once = (...a) => { const X = simulate(...a); return [X, X]; };
+  const TOP = 10, EDGE = .004, LIST = 80, WEEKS = 20000;
+  function search(D, N, players, cand, slots, start, target, must = -1, cap = 1e6, wt = null) { // wt: how much each simulation counts (all the same if left out)
     const by = POS.map(p => cand.filter(i => players[i].pos === p).sort((a, b) => players[b].mean - players[a].mean));
     let use = slots.slice(), M = [];
     const fits = c => c.every((k, i) => k <= by[i].length) && (must < 0 || c[POS.indexOf(players[must].pos)] > 0);
@@ -79,34 +92,34 @@
     for (; ;) { M = mixes(use).filter(fits); if (M.length || !use.length) break; const drop = use.findIndex((s, i) => { const u = use.filter((_, j) => j !== i); return mixes(u).some(fits); }); use.splice(drop < 0 ? use.length - 1 : drop, 1); }
     const size = () => M.reduce((a, c) => a + c.reduce((x, k, i) => x * comb(by[i].length, k), 1), 0);
     while (size() > cap) { let w = 0; by.forEach((b, i) => { if (b.length > by[w].length) w = i; }); const L = by[w]; const k = L.length - 1; L.splice(L[k] === must ? k - 1 : k, 1); }
-    const n = use.length, buf = Array.from({ length: n + 1 }, () => new Float32Array(few)); buf[0].set(start.subarray(0, few));
-    let best = { p: -1, ids: [] }, tried = 0; const pick = [];
-    const leafs = (A, d) => { let w = 0; if (wt) { for (let s = 0; s < few; s++) { const v = A[s] + d[s]; if (v > target[s]) w += wt[s]; } return w; } for (let s = 0; s < few; s++) { const v = A[s] + d[s]; w += v > target[s] ? 2 : v === target[s] ? 1 : 0; } return w; };
-    const KEEP = 400; let top = [], floor = -1; // finalists: the best 400 on the first 1,500 simulations
-    for (const c of M) {
-      const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push([i, j]); });
-      if (!seq.length) continue;                            // every spot has kicked off, or nobody is left to fill the open ones
-      (function go(d, from) {
-        const [pi] = seq[d], L = by[pi], last = d === n - 1, same = d + 1 < n && seq[d + 1][0] === pi; let rem = 0; for (let e = d; e < n && seq[e][0] === pi; e++) rem++;
-        for (let i = from; i <= L.length - rem; i++) {
-          const id = L[i]; pick[d] = id;
-          if (last) { if (must < 0 || pick.includes(must)) { tried++; const p = leafs(buf[d], D[id]); if (p > floor) { top.push([p, pick.slice()]); if (top.length > 4 * KEEP) { top.sort((a, b) => b[0] - a[0]); top.length = KEEP; floor = top[KEEP - 1][0]; } } } }
-          else { const a = buf[d], b = buf[d + 1], x = D[id]; for (let s = 0; s < few; s++) b[s] = a[s] + x[s]; go(d + 1, same ? i + 1 : 0); }
-        }
-      })(0, 0);
-    }
-    top.sort((a, b) => b[0] - a[0]); for (const [, ids] of top.slice(0, KEEP)) { const t = start.slice(); for (const i of ids) { const d = D[i]; for (let s = 0; s < N; s++) t[s] += d[s]; } const p = winp(t, target); if (p > best.p) best = { p, ids }; }
-    if (!n) best = { p: winp(start, target), ids: [] };
-    best.tried = tried; best.empty = slots.length - n; best.top = n ? top.slice(0, KEEP).map(x => x[1]) : [[]]; return best;
+    const n = use.length, G = new Float32Array(N); for (let s = 0; s < N; s++) G[s] = start[s] - target[s];
+    const tot = wt ? wt.reduce((a, b) => a + b, 0) : 1; let best = { p: -1, ids: [] }, tried = 0, top = [], floor = -Infinity; const pick = [], won = wt ? t => { let w = 0; for (let s = 0; s < N; s++) if (t[s] > target[s]) w += wt[s]; return w; } : t => winp(t, target);
+    if (n) {
+      const ids = by.flat(), Q = moments(D, ids, players, G, N, wt), K = ids.length, at = by.map((b, i) => by.slice(0, i).reduce((a, x) => a + x.length, 0)), m = Float64Array.from(ids, i => Q.m[i]), d1 = Float64Array.from(ids, i => Q.V[i][i] + 2 * Q.c[i]), V = new Float64Array(K * K); ids.forEach((i, a) => ids.forEach((j, b) => { V[a * K + b] = 2 * Q.V[i][j]; }));
+      for (const c of M) {
+        const seq = []; c.forEach((k, i) => { for (let j = 0; j < k; j++) seq.push(i); }); const left = seq.map((q, d) => { let e = d; while (e < n && seq[e] === q) e++; return e - d; });
+        (function go(d, from, mu, va) {
+          const q = seq[d], o = at[q], end = by[q].length - left[d], last = d === n - 1, same = !last && seq[d + 1] === q;
+          for (let i = from; i <= end; i++) {
+            const a = o + i, r = a * K; let v = va + d1[a]; for (let e = 0; e < d; e++) v += V[r + pick[e]]; const u = mu + m[a]; pick[d] = a;
+            if (!last) go(d + 1, same ? i + 1 : 0, u, v);
+            else if (must < 0 || pick.some(x => ids[x] === must)) { tried++; const z = v > 1e-6 ? u / Math.sqrt(v) : u * 1e3; if (z > floor) { top.push([z, pick.slice()]); if (top.length > 4 * LIST) { top.sort((a, b) => b[0] - a[0]); top.length = LIST; floor = top[LIST - 1][0]; } } }
+          }
+        })(0, 0, Q.g, Q.v);
+      }
+      top.sort((a, b) => b[0] - a[0]); top = top.slice(0, LIST).map(([, p]) => p.map(a => ids[a]));
+      for (const ids of top.slice(0, TOP)) { const t = start.slice(); for (const i of ids) { const d = D[i]; for (let s = 0; s < N; s++) t[s] += d[s]; } const p = won(t); if (best.p < 0) best = { p, ids, by: p + EDGE * (wt ? tot : 1) }; else if (p > best.p && p > best.by) best = { p, ids, by: best.by }; }
+    } else best = { p: won(start), ids: [] };
+    best.tried = tried; best.empty = slots.length - n; best.top = n ? top : [[]]; return best;
   }
   /* job: {players, C, N, slots(open), locked(ids already playing in my lineup), bench+starters cand, current, opponents:[[ids]..], fa:[ids]} */
   function solve(job, say = () => { }) {
-    const { players, C, slots, locked, cand, current, opponents, fa = [], N = 10000, seed = 11 } = job;
+    const { players, C, slots, locked, cand, current, opponents, fa = [], N = WEEKS, seed = 11 } = job;
     say('Simulating games');
-    const D = job.sims ? job.sims[0] : simulate(players, C, N, seed), tgt = X => { const T = opponents.map(o => sum(X, o, N)); if (T.length === 1) return T[0]; const m = T[0].slice(); for (const t of T) for (let s = 0; s < N; s++) if (t[s] < m[s]) m[s] = t[s]; return m; };
+    const [D, F] = held(job, () => once(players, C, N, seed + 1000, job.field)), tgt = X => { const T = opponents.map(o => sum(X, o, N)); if (T.length === 1) return T[0]; const m = T[0].slice(); for (const t of T) for (let s = 0; s < N; s++) if (t[s] < m[s]) m[s] = t[s]; return m; };
     const T = tgt(D), S = sum(D, locked, N);
     say('Searching lineups'); const best = search(D, N, players, cand, slots, S, T);
-    const F = job.sims ? job.sims[1] : simulate(players, C, N, seed + 1000), TF = tgt(F), wp = ids => winp(sum(F, ids, N), TF);
+    const TF = tgt(F), wp = ids => winp(sum(F, ids, N), TF);
     const full = [...locked, ...best.ids], res = { best: { ids: best.ids, p: wp(full) }, current: { ids: current, p: wp(current) }, tried: best.tried, empty: best.empty };
     if (res.current.p >= res.best.p && current.length >= full.length) res.best = { ids: current.filter(i => !locked.includes(i)), p: res.current.p, same: true };
     explain.C = C; const bench = () => cand.filter(i => !res.best.ids.includes(i)), look = () => explain(F, N, players, [...locked, ...res.best.ids], res.best.ids, bench(), slots, TF, opponents.length === 1 ? opponents[0] : []);
@@ -120,18 +133,17 @@
     const base = [...locked, ...res.best.ids]; res.mine = sum(F, base, N); res.cur = sum(F, current, N); res.opp = TF; res.why = look();
     res.waivers = [];
     // A new player joins the best lineup directly, or together with one more change from the bench
-    const legal = new Set(mixes(slots).map(String)), sig = ids => String(POS.map(p => ids.filter(i => players[i].pos === p).length)), start = res.best.ids, tb = sum(D, [...locked, ...start], N), hole = start.length < slots.length, spare = bench();
-    const add = f => {
-      let b = { p: -1, ids: [] }; const f_ = D[f], m = Math.min(N, 4000);
-      const test = (ids, o1, i2, o2) => { if (!legal.has(sig(ids))) return; let w = 0; const a = o1 >= 0 ? D[o1] : null, c = i2 >= 0 ? D[i2] : null, d = o2 >= 0 ? D[o2] : null; for (let s = 0; s < m; s++) { const v = tb[s] + f_[s] - (a ? a[s] : 0) + (c ? c[s] - d[s] : 0); w += v > T[s] ? 2 : v === T[s] ? 1 : 0; } if (w > b.p) b = { p: w, ids }; };
-      if (hole && seat([...start, f], slots, players).includes(f) && start.every(i => seat([...start, f], slots, players).includes(i))) return { p: 1, ids: [...start, f] };
-      for (const o of start) { const one = start.map(i => i === o ? f : i); test(one, o, -1, -1); for (const x of spare) for (const y of start) if (y !== o) test(one.map(i => i === y ? x : i), o, x, y); }
-      return b;
+    const legal = new Set(mixes(slots).map(String)), sig = ids => String(POS.map(p => ids.filter(i => players[i].pos === p).length)), start = res.best.ids, hole = start.length < slots.length, spare = bench();
+    const H = new Float32Array(N), base_ = sum(D, locked, N); for (let s = 0; s < N; s++) H[s] = base_[s] - T[s]; const fa_ = fa.filter(f => slots.some(s => (FLEX[s] || []).includes(players[f].pos))), Q = fa_.length ? moments(D, [...start, ...spare, ...fa_], players, H, N) : null;
+    const z = ids => { let u = Q.g, v = Q.v; for (const i of ids) { u += Q.m[i]; v += 2 * Q.c[i]; const r = Q.V[i]; for (const j of ids) v += r[j]; } return v > 1e-6 ? u / Math.sqrt(v) : u * 1e3; };
+    const add = f => { // the two best ways to fit him in by the estimate, then the better one on the simulations
+      if (hole && seat([...start, f], slots, players).includes(f) && start.every(i => seat([...start, f], slots, players).includes(i))) return [[...start, f]];
+      const L = [], test = ids => { if (legal.has(sig(ids))) L.push([z(ids), ids]); }; for (const o of start) { const one = start.map(i => i === o ? f : i); test(one); for (const x of spare) for (const y of start) if (y !== o) test(one.map(i => i === y ? x : i)); }
+      return L.sort((a, b) => b[0] - a[0]).slice(0, 2).map(x => x[1]);
     };
     fa.forEach((f, k) => {
-      say('Checking free agents', (k + 1) / fa.length); if (!slots.some(s => (FLEX[s] || []).includes(players[f].pos))) return;
-      const b = add(f); if (b.p < 0) return;
-      const p = wp([...locked, ...b.ids]), ids = b.ids; res.waivers.push({ id: f, p, gain: p - res.best.p, out: res.best.ids.filter(i => !ids.includes(i)), ids });
+      say('Checking free agents', (k + 1) / fa.length); if (!fa_.includes(f)) return;
+      const L = add(f); if (!L.length) return; const on = L.map(ids => winp(sum(D, [...locked, ...ids], N), T)), ids = L[on.length > 1 && on[1] > on[0] ? 1 : 0], p = wp([...locked, ...ids]); res.waivers.push({ id: f, p, gain: p - res.best.p, out: res.best.ids.filter(i => !ids.includes(i)), ids });
     });
     res.waivers.sort((a, b) => b.gain - a.gain); return res;
   }
@@ -140,7 +152,7 @@
      first: solve(job). Switching him to his best lineup can then never raise my chance, whichever of my lineups is shown.
      -> best: {ids, r} his lineup against my best one, and solve's answer to it; now: the same against my current lineup, or null if that's no different; cur: a better answer to his current lineup if one turned up */
   function duel(job, first) {
-    const { players, C, N = 10000, seed = 11, rival, slots, cand, locked, current } = job, sims = [simulate(players, C, N, seed), simulate(players, C, N, seed + 1000)], F = sims[1], cur = rival.current, same = (a, b) => a.length === b.length && a.every(i => b.includes(i));
+    const { players, C, N = WEEKS, seed = 11, rival, slots, cand, locked, current } = job, sims = held(job, () => once(players, C, N, seed + 1000, job.field)), F = sims[1], cur = rival.current, same = (a, b) => a.length === b.length && a.every(i => b.includes(i));
     const chance = (a, b) => winp(sum(F, a, N), sum(F, b, N)), solve_ = (T, x) => solve({ ...job, sims, opponents: [T], ...x }), full = r => [...locked, ...r.best.ids];
     const reply = me => { if (!rival.cand.length && !rival.slots.length) return cur; const r = solve({ players, C, N, sims, slots: rival.slots, locked: rival.locked, cand: rival.cand, current: cur, opponents: [me] }), t = [...rival.locked, ...r.best.ids]; return chance(me, cur) - chance(me, t) < (cur.length >= t.length ? TOL : 0) ? cur : t; }; // his current lineup stands unless changing it is worth something
     /* No pair of lineups holds: each side's best answer keeps changing the other's. Then mine is the one with the best worst case, over every lineup he answers with.
@@ -282,6 +294,6 @@
     const T = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11], d = n - 1, se = Math.sqrt(W.reduce((s, g) => s + (g[0] - m * g[1]) ** 2, 0) * n / d) / N, e = (T[d - 1] || 1.96 + 2.372 / d + 2.8 / d / d) * se; return { m, lo: m - e, hi: m + e, p: m === 0 ? 1 : pval(m / se, d), wk };
   }
   const season = job => job.games.map(g => decisions(g, job.windows[g.w], job.players[g.w], job.C));
-  const api = { rng, inGame, opens, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, duel, seat, place, tidy, moves, explain, winp, sum, draw, cdf, FLEX, POS };
+  const api = { rng, inGame, opens, season, decisions, follow, weekly, pval, seen, top, rho, simulate, search, solve, duel, seat, place, tidy, moves, explain, winp, sum, draw, cdf, weeks, play, hash, game: GK, WEEKS, FLEX, POS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
